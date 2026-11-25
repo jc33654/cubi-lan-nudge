@@ -1,0 +1,29 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0 # full history and tags, here and in upstream/
+          submodules: recursive # upstream/, the LAN Nudge sources the helper compiles
+      - run: swift --version
+      # check.sh compares upstream's tag with the pinned commit only when the tag is there; here it
+      # must be, so a moved tag is seen.
+      - name: upstream's pinned tag is present
+        run: |
+          set -euo pipefail
+          tag="$(sed -n 's/^upstream_tag=//p' scripts/check.sh)"
+          git -C upstream rev-parse -q --verify "refs/tags/$tag^{commit}"
+      # build.sh runs scripts/check.sh first (upstream at its tag and unmodified, pins at their
+      # tags, the tests), then packs. Signed ad hoc: no secrets here, every other release gate runs.
+      - run: zsh scripts/build.sh -

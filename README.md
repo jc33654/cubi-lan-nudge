@@ -2,7 +2,26 @@
 
 給有裝 [Cubi](https://github.com/jc33654/cubi) 的人用的 [LAN Nudge](https://github.com/charliemail/lan-nudge)：互戳、浮層與音效改由 Cubi 呈現，區網收送沿用 LAN Nudge 原版的程式。沒有 Cubi 的人繼續用 LAN Nudge App，兩者用同一個協定（`_lannudge._tcp`，`Wire.version` 1）互通。這個套件不是 LAN Nudge 作者發佈的。
 
-**狀態：實驗中。** 需要 Cubi 0.3.0 以上（還沒發佈）。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱、暫停接收、戳附近的人（可附一句話）。還沒有 Release；安裝方式會跟第一個 Release 一起寫在這裡。
+**狀態：實驗中。** 需要 Cubi 0.3.0 以上（還沒發佈）。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱、暫停接收、戳附近的人（可附一句話）。
+
+## 安裝
+
+第一個 Release 發佈之後可用：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jc33654/cubi-lan-nudge/main/scripts/install.sh | bash
+```
+
+它下載最新 Release 的 `lan-nudge.zip`，檢查完才放進 `~/Library/Application Support/cubi/plugins/lan-nudge`，最後印出接下來的步驟（重開 Cubi、打開背景服務、取名、權限）。指定版本：`LAN_NUDGE_VERSION=v0.1.0`；裝自己用 `scripts/build.sh` 打包的 zip：`LAN_NUDGE_LOCAL_ZIP=dist/lan-nudge.zip`（一樣要通過簽章檢查）。
+
+**它檢查什麼、檢查不到什麼。**
+
+- `lan-nudge.zip.sha256` 跟 zip 放在同一個 Release，只能發現下載壞掉，發現不了 Release 被換掉。
+- 真正把關的是輔助程式的簽章：`install.sh` 裡的 `REQUIREMENT` 要求 bundle identifier 與這個套件的自簽憑證（`codesign -R`），不符就不安裝。
+- zip 也必須剛好是那四個檔、沒有指向外面的路徑。
+- 面板 `index.html` 與 `manifest.json` 沒有簽章：有人換掉 Release 的 zip，可以改面板，但改不了輔助程式（簽章不符就整包不裝）。這個限制是接受的。
+- 沒有經過 Apple 公證，所以 `install.sh` 拿掉隔離標記；信任來自上面的簽章檢查，不是 Gatekeeper。
+- 檢查完才換上：新的一份在暫存資料夾解開、檢查，再整個換掉 plugins 裡的舊資料夾；中途失敗時舊的不動。
 
 ## 結構
 
@@ -37,6 +56,18 @@ zsh scripts/check.sh
 ```bash
 zsh scripts/build.sh <簽章身分>
 ```
+
+## 發佈
+
+一次性準備：
+
+1. 鑰匙圈存取 → 憑證輔助程式 → 製作憑證：名稱 `cubi-lan-nudge`、自簽根憑證、程式碼簽署。只給這個 repo 用，不跟 Cubi 的 `cubi-dev` 共用。
+2. 把 `security find-identity -p codesigning` 列出的這張憑證的 SHA-1 填進 `scripts/install.sh` 的 `REQUIREMENT`（格式寫在它旁邊），commit。用它跑一次 `scripts/build.sh cubi-lan-nudge`，解開 `dist/lan-nudge.zip`，`codesign -d -r- lan-nudge/bin/lan-nudge-helper` 印出的 designated requirement 要含同一個 `H"…"`。
+3. 匯出 `.p12`，`base64 -i cubi-lan-nudge.p12 | pbcopy`。GitHub repo → Settings → Environments 建 `release`：Required reviewers 勾自己；Deployment branches and tags 只允許 tag `v*`；Environment secrets 加 `LAN_NUDGE_CERT_P12`（貼上）與 `LAN_NUDGE_CERT_PASSWORD`。之後刪掉 `.p12`。
+
+每次：在 main 上 `git tag vX.Y.Z && git push origin vX.Y.Z`，到 Actions 核准 `release` 環境。`.github/workflows/release.yml` 確認 tag 在 main 上、`install.sh` 有 `REQUIREMENT`，匯入憑證到用完即刪的鑰匙圈，跑 `scripts/build.sh cubi-lan-nudge`（含 `check.sh`），照 `install.sh` 的方式驗簽章，把 `lan-nudge.zip` 與 `.sha256` 掛到 Release。
+
+**私鑰放在 GitHub 的風險**：能改這個 repo 的 workflow 又能讓 `release` 環境被核准的人，拿得到私鑰，可以簽出通過 `install.sh` 檢查的假輔助程式。影響只限這個套件：Cubi.app 用的是另一張憑證。懷疑外洩時重建憑證、換 secrets、改 `REQUIREMENT` 並 commit，再發新版。
 
 ## 輔助程式
 

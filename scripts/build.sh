@@ -57,7 +57,9 @@ done
 
 mkdir -p dist
 rm -f dist/lan-nudge.zip dist/lan-nudge.zip.sha256
-ditto -c -k --keepParent $stage dist/lan-nudge.zip
+# Files only: no resource forks, extended attributes (com.apple.provenance would ride along as
+# ._ entries), quarantine or ACLs from the build machine.
+ditto -c -k --norsrc --noextattr --noqtn --noacl --keepParent $stage dist/lan-nudge.zip
 (cd dist && shasum -a 256 lan-nudge.zip > lan-nudge.zip.sha256)
 echo "✔ dist/lan-nudge.zip ($bundle_id, signed with: $identity)"
 cat dist/lan-nudge.zip.sha256

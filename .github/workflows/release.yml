@@ -1,0 +1,91 @@
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: macos-26
+    # The signing certificate is a secret of this environment only. The environment asks for an
+    # approval before the job starts and admits v* tags only (repo Settings → Environments).
+    environment: release
+    permissions:
+      contents: write # the release upload; one job, as Cubi's release
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0 # main's history, to place the tag; upstream's tags
+          submodules: recursive
+
+      # Only what is on main is released, and check.sh (run by build.sh below) runs on this commit.
+      - name: The tag is on main and upstream's pinned tag is present
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main" >&2; exit 1; }
+          tag="$(sed -n 's/^upstream_tag=//p' scripts/check.sh)"
+          git -C upstream rev-parse -q --verify "refs/tags/$tag^{commit}"
+
+      # install.sh names the certificate a genuine helper is signed with; without it nothing could
+      # tell this release apart from any other, so stop before touching the secrets.
+      - name: install.sh names the signing certificate
+        run: |
+          set -euo pipefail
+          REQUIREMENT="$(sed -n "s/^REQUIREMENT='\(.*\)'$/\1/p" scripts/install.sh)"
+          if [ -z "$REQUIREMENT" ]; then
+            echo "scripts/install.sh has no REQUIREMENT yet: no signing certificate, no release" >&2
+            exit 1
+          fi
+
+      # The self-signed cubi-lan-nudge certificate, exported from Keychain Access as .p12 and stored
+      # base64-encoded. Everything goes under $RUNNER_TEMP, outside the checkout (build.sh refuses
+      # a dirty tree and packs only what it copies), in a fresh keychain deleted at the end.
+      - name: Import signing certificate
+        env:
+          LAN_NUDGE_CERT_P12: ${{ secrets.LAN_NUDGE_CERT_P12 }}
+          LAN_NUDGE_CERT_PASSWORD: ${{ secrets.LAN_NUDGE_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/lan-nudge.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$LAN_NUDGE_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cubi-lan-nudge.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cubi-lan-nudge.p12" -k "$KEYCHAIN" -P "$LAN_NUDGE_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | sed "s/\"//g")
+          rm "$RUNNER_TEMP/cubi-lan-nudge.p12"
+          security find-identity -p codesigning "$KEYCHAIN"
+
+      - run: zsh scripts/build.sh cubi-lan-nudge
+
+      # Unpack the zip about to be published and check it the way install.sh will, with the
+      # requirement read from install.sh so there is one source.
+      - name: Verify the asset the way install.sh will
+        run: |
+          set -euo pipefail
+          REQUIREMENT="$(sed -n "s/^REQUIREMENT='\(.*\)'$/\1/p" scripts/install.sh)"
+          (cd dist && shasum -a 256 -c lan-nudge.zip.sha256)
+          ditto -x -k dist/lan-nudge.zip "$RUNNER_TEMP/unpacked"
+          codesign --verify --strict -R="$REQUIREMENT" "$RUNNER_TEMP/unpacked/lan-nudge/bin/lan-nudge-helper"
+
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          files: |
+            dist/lan-nudge.zip
+            dist/lan-nudge.zip.sha256
+          generate_release_notes: true
+
+      - name: Delete the signing keychain
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/cubi-lan-nudge.p12"
+          # Absent when an earlier step stopped before the import.
+          if [ -e "$RUNNER_TEMP/lan-nudge.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/lan-nudge.keychain-db"
+          fi
