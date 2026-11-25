@@ -15,7 +15,7 @@ DEST="$HOME/Library/Application Support/cubi/plugins/lan-nudge"
 # What a genuine helper must satisfy, both parts:
 #   identifier "cc.dotdot.cubi-lan-nudge" and certificate leaf = H"<SHA-1 of the cubi-lan-nudge certificate>"
 # Regenerating the certificate means changing this line too. If it is empty, nothing is installed.
-REQUIREMENT='identifier "cc.dotdot.cubi-lan-nudge" and certificate leaf = H"7c6ec5af101a05c1985e0383c0ea063b73ca6e83"'
+REQUIREMENT='identifier "cc.dotdot.cubi-lan-nudge" and certificate leaf = H"f77dbe27f701b63ec9378b7139ee68d720b26fc4"'
 # Exactly what scripts/build.sh packs.
 FILES='lan-nudge/Licenses.txt
 lan-nudge/bin/lan-nudge-helper

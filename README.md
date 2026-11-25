@@ -69,9 +69,15 @@ zsh scripts/build.sh <簽章身分>
 
 **私鑰放在 GitHub 的風險**：能改這個 repo 的 workflow 又能讓 `release` 環境被核准的人，拿得到私鑰，可以簽出通過 `install.sh` 檢查的假輔助程式。影響只限這個套件：Cubi.app 用的是另一張憑證。懷疑外洩時重建憑證、換 secrets、改 `REQUIREMENT` 並 commit，再發新版。
 
-**憑證到期**：`cubi-lan-nudge` 有效到 2027-11-25。到期之後還能不能用它簽新版，以及已經裝好的輔助程式能不能通過 `codesign -R`，都還沒驗證。換憑證時 SHA-1 一定會變，要做這些事：
+**憑證到期**：`cubi-lan-nudge` 有效到 2036-11-22。
+- 到期後，`codesign` 找不到這個身分，簽不出新版。這是實測：同類型的自簽測試憑證過期後，回報 `no identity found`。
+- 已經裝好的輔助程式應該照常可用（推論）。依據：用同類型、沒有 timestamp 的自簽測試憑證，在過期前簽好，過期後 `codesign --verify --strict -R` 通過、可以執行、鑰匙圈也照常可用；但只驗了過期後一分鐘內。
+- 所以到期前一定要換憑證。
+
+換憑證時 SHA-1 一定會變，要做這些事：
 - 改 `REQUIREMENT` 並 commit。舊的 `install.sh` 會擋下新版。
-- 換 secrets。
+- **改 `REQUIREMENT` 和發新版要連著做**：`curl` 拿的是 main 的 `install.sh`、下載的是最新的 Release。新的 `REQUIREMENT` 進了 main、但新版 Release 還沒出來時，所有新安裝都會被擋。
+- 重新匯出 `.p12`，更新 Environment `release` 的 `LAN_NUDGE_CERT_P12` 與 `LAN_NUDGE_CERT_PASSWORD`。
 - 輔助程式換新的鑰匙圈標籤（見「輔助程式」）。在對方清單上，它會變成一台新裝置。
 - 系統權限可能要重新給。
 
