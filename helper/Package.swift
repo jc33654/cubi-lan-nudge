@@ -1,8 +1,9 @@
 // swift-tools-version:6.0
-// LAN Nudge's helper for the Cubi plugin. It compiles the app's own Protocol, Identity, PeerNetwork
-// and ReceiveGate through the symlinks in Sources/LanNudgeHelper, so both speak the same wire format.
-// Versions are pinned to what the app resolves (LANNudge.xcodeproj's Package.resolved); this
-// package's own Package.resolved is not committed.
+// LAN Nudge's helper for the Cubi plugin. It compiles the app's own Protocol, Identity, PeerNetwork,
+// ReceiveGate and WindowShaker from the upstream submodule through the symlinks in
+// Sources/LanNudgeHelper, so both speak the same wire format. Versions are pinned to what the app
+// resolves (upstream/LANNudge.xcodeproj's Package.resolved); this package's Package.resolved is
+// committed and records the same revisions.
 import PackageDescription
 
 let package = Package(

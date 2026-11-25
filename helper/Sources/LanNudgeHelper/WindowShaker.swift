@@ -1,1 +1,1 @@
-../../../../LANNudge/WindowShaker.swift
+../../../upstream/LANNudge/WindowShaker.swift

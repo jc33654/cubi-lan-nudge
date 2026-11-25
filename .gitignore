@@ -1,0 +1,7 @@
+.DS_Store
+# SwiftPM build output and editor state
+helper/.build/
+helper/.swiftpm/
+# The helper is built into the plugin folder and packed by scripts; release assets, not git
+lan-nudge/bin/
+dist/
