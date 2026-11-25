@@ -14,9 +14,8 @@ REPO="jc33654/cubi-lan-nudge"
 DEST="$HOME/Library/Application Support/cubi/plugins/lan-nudge"
 # What a genuine helper must satisfy, both parts:
 #   identifier "cc.dotdot.cubi-lan-nudge" and certificate leaf = H"<SHA-1 of the cubi-lan-nudge certificate>"
-# Regenerating the certificate means changing this line too. Empty until that certificate exists,
-# and then nothing is installed.
-REQUIREMENT=''
+# Regenerating the certificate means changing this line too. If it is empty, nothing is installed.
+REQUIREMENT='identifier "cc.dotdot.cubi-lan-nudge" and certificate leaf = H"7c6ec5af101a05c1985e0383c0ea063b73ca6e83"'
 # Exactly what scripts/build.sh packs.
 FILES='lan-nudge/Licenses.txt
 lan-nudge/bin/lan-nudge-helper
@@ -93,7 +92,8 @@ main() {
     echo "放進 plugins 資料夾失敗，原本的套件已放回" >&2
     exit 1
   fi
-  # $work (with the previous copy) stays in $TMPDIR, which macOS purges.
+  # $work (with the previous copy) stays in the per-user temp folder: mktemp -t uses
+  # _CS_DARWIN_USER_TEMP_DIR, not $TMPDIR.
 
   cat <<EOF
 LAN Nudge 套件已放進 ${DEST}。接下來：

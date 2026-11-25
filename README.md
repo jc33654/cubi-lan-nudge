@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/jc33654/cubi-lan-nudge/main/scripts
 - zip 也必須剛好是那四個檔、沒有指向外面的路徑。
 - 面板 `index.html` 與 `manifest.json` 沒有簽章：有人換掉 Release 的 zip，可以改面板，但改不了輔助程式（簽章不符就整包不裝）。這個限制是接受的。
 - 沒有經過 Apple 公證，所以 `install.sh` 拿掉隔離標記；信任來自上面的簽章檢查，不是 Gatekeeper。
-- 檢查完才換上：新的一份在暫存資料夾解開、檢查，再整個換掉 plugins 裡的舊資料夾；中途失敗時舊的不動。
+- 檢查完才換上：新的一份在暫存資料夾解開、檢查，再整個換掉 plugins 裡的舊資料夾；中途失敗時舊的不動。換下來的舊資料夾（連同你自己放進 `plugins/lan-nudge` 的檔案）移到系統暫存資料夾（`getconf DARWIN_USER_TEMP_DIR`）的 `lan-nudge-install.*/previous`，不要當成備份。
 
 ## 結構
 
@@ -68,6 +68,12 @@ zsh scripts/build.sh <簽章身分>
 每次：在 main 上 `git tag vX.Y.Z && git push origin vX.Y.Z`，到 Actions 核准 `release` 環境。`.github/workflows/release.yml` 確認 tag 在 main 上、`install.sh` 有 `REQUIREMENT`，匯入憑證到用完即刪的鑰匙圈，跑 `scripts/build.sh cubi-lan-nudge`（含 `check.sh`），照 `install.sh` 的方式驗簽章，把 `lan-nudge.zip` 與 `.sha256` 掛到 Release。
 
 **私鑰放在 GitHub 的風險**：能改這個 repo 的 workflow 又能讓 `release` 環境被核准的人，拿得到私鑰，可以簽出通過 `install.sh` 檢查的假輔助程式。影響只限這個套件：Cubi.app 用的是另一張憑證。懷疑外洩時重建憑證、換 secrets、改 `REQUIREMENT` 並 commit，再發新版。
+
+**憑證到期**：`cubi-lan-nudge` 有效到 2027-11-25。到期之後還能不能用它簽新版，以及已經裝好的輔助程式能不能通過 `codesign -R`，都還沒驗證。換憑證時 SHA-1 一定會變，要做這些事：
+- 改 `REQUIREMENT` 並 commit。舊的 `install.sh` 會擋下新版。
+- 換 secrets。
+- 輔助程式換新的鑰匙圈標籤（見「輔助程式」）。在對方清單上，它會變成一台新裝置。
+- 系統權限可能要重新給。
 
 ## 輔助程式
 
