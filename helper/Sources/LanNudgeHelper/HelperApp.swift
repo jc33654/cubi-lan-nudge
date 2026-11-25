@@ -18,7 +18,7 @@ protocol StringDefaults: AnyObject {
 extension UserDefaults: StringDefaults {}
 
 /// In defaults, as the app keeps its name in its own. `.standard` is the helper's own domain: its
-/// embedded Info.plist names it (dev.lannudge.cubi-helper). Opening that as a suite does not work:
+/// embedded Info.plist names it (cc.dotdot.cubi-lan-nudge). Opening that as a suite does not work:
 /// Foundation refuses a suite named after the process's own bundle identifier.
 final class DefaultsNameStore: NameStore {
     static let key = "displayName"

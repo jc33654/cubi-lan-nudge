@@ -19,8 +19,11 @@ case .notHello:
 }
 
 /// Its own identity in the login keychain, apart from the app's ("LAN Nudge Identity"): the
-/// plugin and the app are two devices to their peers.
-let identityLabel = "Cubi LAN Nudge Identity"
+/// plugin and the app are two devices to their peers. The label is also the certificate's CN, which
+/// peers see: never a person's or a machine's name. Only the signature that made the key may use it,
+/// so a new bundle identifier or certificate takes a new label: helpers signed as
+/// dev.lannudge.cubi-helper kept theirs under "Cubi LAN Nudge Identity", which this one cannot use.
+let identityLabel = "Cubi LAN Nudge Helper Identity"
 
 // Cubi's offline panel picture: the name as stored, nothing written, off the network and keychain.
 let dryRun = ProcessInfo.processInfo.environment["CUBI_RENDER"] == "1"

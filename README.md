@@ -1,33 +1,48 @@
 # LAN Nudge 的 Cubi 套件（開發中）
 
-給有裝 [Cubi](https://github.com/jc33654/cubi) 的人用的 LAN Nudge：互戳、浮層與音效改由 Cubi 呈現，區網收送沿用這個 repo 的原版程式。沒有 Cubi 的人繼續用 LAN Nudge App，兩者用同一個協定（`_lannudge._tcp`，`Wire.version` 1）互通。
+給有裝 [Cubi](https://github.com/jc33654/cubi) 的人用的 [LAN Nudge](https://github.com/charliemail/lan-nudge)：互戳、浮層與音效改由 Cubi 呈現，區網收送沿用 LAN Nudge 原版的程式。沒有 Cubi 的人繼續用 LAN Nudge App，兩者用同一個協定（`_lannudge._tcp`，`Wire.version` 1）互通。這個套件不是 LAN Nudge 作者發佈的。
 
-**狀態：實驗中。** 需要支援套件 `service` 欄位的 Cubi，那一版還沒發佈。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱、暫停接收、戳附近的人（可附一句話）。
+**狀態：實驗中。** 需要 Cubi 0.3.0 以上（還沒發佈）。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱、暫停接收、戳附近的人（可附一句話）。還沒有 Release；安裝方式會跟第一個 Release 一起寫在這裡。
 
 ## 結構
 
 | 路徑 | 內容 |
 |---|---|
-| `lan-nudge/` | 套件本身（`manifest.json`、面板 `index.html`），安裝時整個資料夾放進 Cubi 的 plugins 資料夾 |
+| `lan-nudge/` | 套件本身（`manifest.json`、面板 `index.html`），安裝時整個資料夾放進 Cubi 的 plugins 資料夾；`bin/` 由 `scripts/build.sh` 放進打包的版本，不進 git |
 | `helper/` | 輔助程式（SwiftPM）。Cubi 啟動它、從 stdin 送 `hello`，它從 stdout 回報事件 |
-| `helper/Sources/LanNudgeHelper/{Protocol,Identity,PeerNetwork,ReceiveGate}.swift` | 指向 `../LANNudge/` 原版檔的符號連結，不是複本：App 改了，輔助程式下次建置就跟著改 |
-| `scripts/check.sh` | 建置並測試輔助程式 |
+| `helper/Sources/LanNudgeHelper/{Protocol,Identity,PeerNetwork,ReceiveGate,WindowShaker}.swift` | 指向 `upstream/LANNudge/` 原版檔的符號連結，不是複本 |
+| `upstream/` | LAN Nudge 的 git submodule，固定在 `scripts/check.sh` 寫的 tag（目前 v0.4.0） |
+| `scripts/check.sh` | 確認 `upstream/` 在固定的 tag，建置並測試輔助程式 |
+| `scripts/build.sh` | 建 release 版輔助程式、簽章、打包成 `dist/lan-nudge.zip` 與 `.sha256` |
+| `scripts/licenses.sh` | 產生跟著輔助程式發佈的 `Licenses.txt` |
 
-## 對原版 App 的影響
-
-沒有。`project.yml` 只收 `LANNudge/` 與 `LANNudgeTests/`，`scripts/package.sh` 只建 `LANNudge.xcodeproj`，這個資料夾不會進 App 或 DMG。
-
-改 `LANNudge/` 裡上面那 4 個檔之後，請跑一次：
+## 開發
 
 ```bash
-zsh cubi-plugin/scripts/check.sh
+git clone --recurse-submodules <這個 repo>
+zsh scripts/check.sh
+```
+
+已經 clone 但 `upstream/` 是空的：`git submodule update --init`。
+
+跟上 LAN Nudge 的新版本：
+
+1. `git -C upstream fetch --tags && git -C upstream checkout <新 tag>`
+2. 改 `scripts/check.sh` 的 `upstream_tag` 與 `upstream_commit`，`git add upstream scripts/check.sh`
+3. `zsh scripts/check.sh`：連結的 5 個檔有改就重新建置測試；`NudgeViewShim.swift` 抄的 `NudgeView.shakeOffset` 跟原版不一樣時，測試 `theShimShakesAsTheAppDoes` 會失敗，照原版改 shim
+4. 看 LAN Nudge 的 Release notes 有沒有協定變動
+
+打包（簽章身分是 `security find-identity -p codesigning` 列出的名稱或 SHA-1；`-` 是 ad-hoc，只能本機試）。會先跑 `scripts/check.sh`；用正式簽章身分時，repo 必須沒有未 commit 的改動：
+
+```bash
+zsh scripts/build.sh <簽章身分>
 ```
 
 ## 輔助程式
 
 - 啟動後 5 秒內沒有從 stdin 收到 Cubi 的 `{"type":"hello","protocol":1}`，就直接結束（exit 64），不開任何網路功能。所以從面板、hook 或終端機直接執行它都不會動作。收到的是別的 protocol 版本時，在 stderr 說明後以 0 結束，Cubi 不會一直重開它。
-- 要先有顯示名稱才開始，跟 App 第一次開啟時一樣：沒有名稱時不監聽、不公告、不瀏覽，也不碰鑰匙圈，`state` 回 `needsName: true`。名稱由套件面板經 Cubi 傳進來（`call` 動作 `set-name`，參數 `name`），拿掉控制字元後最多 40 字，存在輔助程式自己的偏好設定（`dev.lannudge.cubi-helper` 的 `displayName`）。不會拿這台 Mac 的電腦名稱來用，因為那常常是使用者的真名。
-- 身分存在登入鑰匙圈，標籤是 `Cubi LAN Nudge Identity`，跟 App 的 `LAN Nudge Identity` 分開：同一台 Mac 上的 App 與套件版，在別人的清單上是兩台裝置。第一次設定名稱時才建立。
+- 要先有顯示名稱才開始，跟 App 第一次開啟時一樣：沒有名稱時不監聽、不公告、不瀏覽，也不碰鑰匙圈，`state` 回 `needsName: true`。名稱由套件面板經 Cubi 傳進來（`call` 動作 `set-name`，參數 `name`），拿掉控制字元後最多 40 字，存在輔助程式自己的偏好設定（`cc.dotdot.cubi-lan-nudge` 的 `displayName`）。不會拿這台 Mac 的電腦名稱來用，因為那常常是使用者的真名。
+- 身分存在登入鑰匙圈，標籤是 `Cubi LAN Nudge Helper Identity`（也是憑證的 CN，對方看得到），跟 App 的 `LAN Nudge Identity` 分開：同一台 Mac 上的 App 與套件版，在別人的清單上是兩台裝置。第一次設定名稱時才建立。私鑰只有建立它的那個簽章（同一張憑證、同一個 bundle identifier）用得了；換憑證或換 identifier 的版本要用新的標籤，對方清單上會是一台新裝置。
 - 收：請求照 App 的 `ReceiveGate` 規則（暫停接收、限流、去重）判斷，通過了就請 Cubi 畫浮層（`present`，附帶訊息時一起帶上，`seconds` 是要顯示幾秒），等 Cubi 回答（最多 1.5 秒）才回對方 ack。顯示時間由 helper 決定，Cubi 照 `seconds` 顯示，helper 也照同一個數字排下一則。所以「已觸發」跟 App 一樣代表畫面上真的出現了。
 - 排隊（App 0.4.0）：Cubi 正在顯示一則時，0.4.0 以後的送出者排進 App 的 `NudgeQueue`（最多 5 則、每人 1 則），對方看到「已排隊」；顯示時間（加 App 的 0.3 秒間隔）到了才送下一則；在那之前來的都排在後面，不會插隊。顯示時間照 App：沒訊息 2 秒，有訊息 3 秒加每 10 字 1 秒、最多 8 秒。下一則 Cubi 顯示不出來（鎖定、休眠）就清掉整個佇列，跟 App 一樣。舊版送出端讀不懂「已排隊」，照舊回「請稍後再試」。
 - Cubi 回「忙碌」（另一個套件的浮層還在）時：那一則回對方「對方目前無法顯示提醒」，佇列保留，2 秒後再試，連續 5 次都忙碌才清掉；這段時間新來的照樣排隊。
@@ -43,5 +58,9 @@ zsh cubi-plugin/scripts/check.sh
 - 面板（`lan-nudge/index.html`）：沒有名稱時只顯示「先取一個名字」；背景服務沒開時說明去哪裡打開；附近沒人時列出檢查事項；平常是名稱、暫停接收、狀態，附近每個人一列，三個效果按鈕加「附訊息…」，結果顯示在那一列下方約 5 秒；底部三個預覽按鈕。名稱與訊息的字數照「看到的字」算（40／60）。對方名稱、訊息與錯誤一律當純文字放進頁面。
 - 對方的名稱來自對方的 Bonjour 公告，可以被冒用，跟 App 一樣；送給 Cubi 前會拿掉控制字元、換行與文字方向字元，並限制長度。
 - stdin 關閉（Cubi 結束、套件關掉）時結束。
-- 套件要的執行檔是 `lan-nudge/bin/lan-nudge-helper`。怎麼建置、怎麼放進去，下一步補上；在那之前 `cubi --validate-plugin cubi-plugin/lan-nudge` 會回報找不到執行檔。
-- 依賴跟 App 相同：swift-certificates 1.21.1、swift-crypto 5.1.2、swift-asn1 1.7.4，用 exact 版本釘住；這個套件的 `Package.resolved` 不進 git。第三方授權見 `LANNudge/Licenses.txt`。
+- 套件要的執行檔是 `lan-nudge/bin/lan-nudge-helper`，由 `scripts/build.sh` 建好放進打包的版本；直接從 repo 的 `lan-nudge/` 跑 `cubi --validate-plugin` 會回報找不到執行檔。
+- 依賴跟 App 相同：swift-certificates 1.21.1、swift-crypto 5.1.2、swift-asn1 1.7.4，用 exact 版本釘住，`helper/Package.resolved` 記錄同樣的 revision，建置時不另外解析。
+
+## 授權
+
+這個 repo 是 MIT（`LICENSE`）。LAN Nudge 的授權與第三方套件見 `THIRD-PARTY-NOTICES.md`；跟輔助程式一起發佈的 `Licenses.txt` 由 `scripts/licenses.sh` 產生，含每個套件的 NOTICE 與授權全文。

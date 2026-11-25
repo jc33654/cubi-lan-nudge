@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>dev.lannudge.cubi-helper</string>
+	<string>cc.dotdot.cubi-lan-nudge</string>
 	<key>CFBundleName</key>
 	<string>LAN Nudge for Cubi</string>
 	<key>NSLocalNetworkUsageDescription</key>
