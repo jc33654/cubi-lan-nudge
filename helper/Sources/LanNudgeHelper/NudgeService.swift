@@ -52,7 +52,7 @@ final class NudgeService {
 
     init(network: PeerNetwork, present: @escaping (String, String, String?, TimeInterval, Bool) -> CubiChannel.Presented,
          peersChanged: @escaping () -> Void,
-         shakeWindow: @escaping () -> Bool = { NudgeService.mayShakeWindow() && WindowShaker.shakeFrontWindow() },
+         shakeWindow: @escaping () -> Bool,
          after: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> Void = NudgeService.sleepThen) {
         self.network = network
         self.present = present

@@ -24,11 +24,26 @@ private final class Lines: @unchecked Sendable {
     var states: [[String: Any]] { objects.filter { $0["type"] as? String == "state" }.compactMap { $0["data"] as? [String: Any] } }
 }
 
+// The system's Accessibility permission is never asked here: asking lists the test runner in
+// System Settings › Accessibility (real-machine 2: swiftpm-testing-helper had asked 41 times).
+@MainActor private var granted: AccessibilityPermission { Permission(trusted: true).permission }
+
+/// Answers as told and counts what it was asked.
+@MainActor private final class Permission {
+    let trusted: Bool
+    var checks = 0, requests = 0, shakes = 0
+    init(trusted: Bool) { self.trusted = trusted }
+    var permission: AccessibilityPermission {
+        AccessibilityPermission(isTrusted: { self.checks += 1; return self.trusted }, request: { self.requests += 1 },
+                                shake: { self.shakes += 1; return false })
+    }
+}
+
 @MainActor
 @Test func withoutANameNothingStartsAndTheStateSaysSo() async throws {
     let lines = Lines(), names = MemoryNames()
     var asked: [String] = []
-    let app = HelperApp(channel: CubiChannel(output: lines.write), store: names) { name in
+    let app = HelperApp(channel: CubiChannel(output: lines.write), store: names, accessibility: granted) { name in
         asked.append(name); throw NoNetwork()
     }
     app.start()
@@ -78,7 +93,7 @@ private final class Lines: @unchecked Sendable {
     let names = MemoryNames()
     names.name = "alpha"
     var asked: [String] = []
-    let app = HelperApp(channel: CubiChannel(output: { _ in }), store: names) { name in
+    let app = HelperApp(channel: CubiChannel(output: { _ in }), store: names, accessibility: granted) { name in
         asked.append(name); throw NoNetwork()
     }
     app.start()
@@ -88,7 +103,7 @@ private final class Lines: @unchecked Sendable {
 @MainActor
 @Test func manyChangesMakeFewStatesAndTheLastOneGoesOut() async throws {
     let lines = Lines(), names = MemoryNames()
-    let app = HelperApp(channel: CubiChannel(output: lines.write), store: names) { _ in throw NoNetwork() }
+    let app = HelperApp(channel: CubiChannel(output: lines.write), store: names, accessibility: granted) { _ in throw NoNetwork() }
     for _ in 0..<20 { app.stateChanged() }
     #expect(lines.states.count == 1)
     names.name = "alpha"
@@ -133,7 +148,7 @@ private final class MemoryDefaults: StringDefaults {
     let lines = Lines(), names = MemoryNames()
     names.name = "alpha"
     var asked: [String] = []
-    let app = HelperApp(channel: CubiChannel(output: lines.write), store: MemoryNameStore(copying: names), dryRun: true) { name in
+    let app = HelperApp(channel: CubiChannel(output: lines.write), store: MemoryNameStore(copying: names), dryRun: true, accessibility: granted) { name in
         asked.append(name); throw NoNetwork()
     }
     app.start()
@@ -155,7 +170,7 @@ private final class MemoryDefaults: StringDefaults {
     names.name = "alpha"
     var asked: [String] = []
     let channel = CubiChannel(output: lines.write)
-    let app = HelperApp(channel: channel, store: names) { name in asked.append(name); throw NoNetwork() }
+    let app = HelperApp(channel: channel, store: names, accessibility: granted) { name in asked.append(name); throw NoNetwork() }
     app.start()
 
     let status = await app.handle(CubiChannel.Call(id: 1, action: "status", args: [:]))
@@ -185,7 +200,7 @@ private final class MemoryDefaults: StringDefaults {
 @Test func aDryRunSaysItSendsNothing() async {
     let names = MemoryNames()
     names.name = "alpha"
-    let app = HelperApp(channel: CubiChannel(output: { _ in }), store: MemoryNameStore(copying: names), dryRun: true) { _ in throw NoNetwork() }
+    let app = HelperApp(channel: CubiChannel(output: { _ in }), store: MemoryNameStore(copying: names), dryRun: true, accessibility: granted) { _ in throw NoNetwork() }
     app.start()
     let r = await app.handle(CubiChannel.Call(id: 1, action: "send", args: ["peer": "LANNudge-0", "effect": "zap"]))
     #expect(!r.ok && (r.out["error"] as? String ?? "").hasPrefix("預覽"))
@@ -207,7 +222,7 @@ private func cubiAcceptsAction(_ s: String) -> Bool {
     let names = Set(html.matches(of: /call\("([^"]+)"/).map { String($0.output.1) })
     // What the panel does today: name, pause, send, status, preview.
     #expect(names.count >= 5)
-    let app = HelperApp(channel: CubiChannel(output: { _ in }), store: MemoryNames()) { _ in throw NoNetwork() }
+    let app = HelperApp(channel: CubiChannel(output: { _ in }), store: MemoryNames(), accessibility: granted) { _ in throw NoNetwork() }
     for name in names.sorted() {
         #expect(cubiAcceptsAction(name), "Cubi refuses \(name)")
         let r = await app.handle(CubiChannel.Call(id: 1, action: name, args: [:]))
@@ -217,15 +232,34 @@ private func cubiAcceptsAction(_ s: String) -> Bool {
     #expect(!cubiAcceptsAction("setName") && cubiAcceptsAction("set-name"))
 }
 
-// P3: the state says whether the helper has the Accessibility permission (the panel's hint), and a
-// dry run never asks for it.
+// P3: the state says whether the helper has the Accessibility permission (the panel's hint).
 @MainActor
-@Test func theStateCarriesAccessibilityAndADryRunDoesNotAskForIt() async {
+@Test func withoutAccessibilityTheStateSaysSoAndThePanelCanAsk() async {
     #expect(HelperApp.stateData(name: "alpha", peers: [], accessibility: false)["accessibility"] as? Bool == false)
     #expect(HelperApp.stateData(name: "alpha", peers: [])["accessibility"] as? Bool == true)
-    let app = HelperApp(channel: CubiChannel(output: { _ in }), store: MemoryNameStore(copying: MemoryNames()), dryRun: true) { _ in throw NoNetwork() }
+    let lines = Lines(), denied = Permission(trusted: false)
+    let app = HelperApp(channel: CubiChannel(output: lines.write), store: MemoryNames(), accessibility: denied.permission) { _ in throw NoNetwork() }
+    app.start()
+    #expect(lines.states.last?["accessibility"] as? Bool == false)
+    let r = await app.handle(CubiChannel.Call(id: 1, action: "request-accessibility", args: [:]))
+    #expect(r.ok && r.out["accessibility"] as? Bool == false && denied.requests == 1)
+}
+
+// 72i (real-machine 2): a dry run asks the system nothing about Accessibility, not even whether it
+// is granted, so the copies Cubi's offline pictures run never appear in System Settings. It shows
+// the permission granted: no hint in the picture.
+@MainActor
+@Test func aDryRunNeverAsksAboutAccessibility() async {
+    let lines = Lines(), names = MemoryNames(), asked = Permission(trusted: false)
+    names.name = "alpha"
+    let app = HelperApp(channel: CubiChannel(output: lines.write), store: MemoryNameStore(copying: names), dryRun: true,
+                        accessibility: asked.permission) { _ in throw NoNetwork() }
+    app.start()
     let r = await app.handle(CubiChannel.Call(id: 1, action: "request-accessibility", args: [:]))
     #expect(!r.ok && (r.out["error"] as? String ?? "").hasPrefix("預覽"))
+    _ = await app.handle(CubiChannel.Call(id: 2, action: "status", args: [:]))
+    #expect(lines.states.last?["accessibility"] as? Bool == true)
+    #expect(asked.checks == 0 && asked.requests == 0 && asked.shakes == 0)
 }
 
 // Real-machine 1: the preview can carry a message, cleaned as a sent one is (NudgeMessage.sanitize),
@@ -235,7 +269,7 @@ private func cubiAcceptsAction(_ s: String) -> Bool {
     let lines = Lines(), names = MemoryNames()
     names.name = "alpha"
     let channel = CubiChannel(output: lines.write)
-    let app = HelperApp(channel: channel, store: names) { _ in throw NoNetwork() }
+    let app = HelperApp(channel: channel, store: names, accessibility: granted) { _ in throw NoNetwork() }
     app.start()
     DispatchQueue.global().asyncAfter(deadline: .now() + 0.02) {
         let id = lines.objects.last { $0["type"] as? String == "present" }?["id"] as? Int ?? -1

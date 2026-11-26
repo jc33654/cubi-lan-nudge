@@ -29,7 +29,7 @@ let identityLabel = "Cubi LAN Nudge Helper Identity"
 let dryRun = ProcessInfo.processInfo.environment["CUBI_RENDER"] == "1"
 let channel = CubiChannel()
 let app = HelperApp(channel: channel, store: dryRun ? MemoryNameStore(copying: DefaultsNameStore()) : DefaultsNameStore(),
-                    dryRun: dryRun) { name in
+                    dryRun: dryRun, accessibility: .system) { name in
     PeerNetwork(identity: try LocalIdentity.loadOrCreate(label: identityLabel), displayName: name)
 }
 app.start()

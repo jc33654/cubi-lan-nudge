@@ -45,9 +45,24 @@ final class MemoryNameStore: NameStore {
     }
 }
 
+/// The Accessibility permission as the helper sees it. Asking the system (even only whether it is
+/// granted) lists the asking binary in System Settings › Accessibility by its path, so only the
+/// real helper uses `.system`: a dry run asks nothing and tests pass their own. `shake` moves the
+/// front window through the same API, so it lives here too.
+struct AccessibilityPermission {
+    let isTrusted: @MainActor () -> Bool
+    let request: @MainActor () -> Void
+    let shake: @MainActor () -> Bool
+    static var system: AccessibilityPermission {
+        AccessibilityPermission(isTrusted: { WindowShaker.isTrusted }, request: { WindowShaker.requestPermission() },
+                                shake: { NudgeService.mayShakeWindow() && WindowShaker.shakeFrontWindow() })
+    }
+}
+
 /// The helper once Cubi said hello. Until the user has set a name nothing touches the network or
 /// the keychain, as the app waits for its first-run setup; `state` says `needsName` meanwhile.
-/// In a dry run (Cubi's offline panel picture, `CUBI_RENDER=1`) it never does.
+/// In a dry run (Cubi's offline panel picture, `CUBI_RENDER=1`) it never does, nor asks about
+/// Accessibility.
 @MainActor
 final class HelperApp {
     /// `state` at most this often; the last change always goes out.
@@ -57,6 +72,7 @@ final class HelperApp {
     private let store: NameStore
     private let makeNetwork: (String) throws -> PeerNetwork
     private let dryRun: Bool
+    private let permission: AccessibilityPermission
     private(set) var service: NudgeService?
     /// What stops it from working, for the panel to show (the keychain, local network access).
     private(set) var problem: String?
@@ -64,11 +80,15 @@ final class HelperApp {
     private var stateScheduled = false
 
     /// `makeNetwork`: the identity and PeerNetwork for a name; started only once a name is set.
-    init(channel: CubiChannel, store: NameStore, dryRun: Bool = false, makeNetwork: @escaping (String) throws -> PeerNetwork) {
+    /// `accessibility` has no default so that no test can reach the system's by leaving it out.
+    init(channel: CubiChannel, store: NameStore, dryRun: Bool = false, accessibility permission: AccessibilityPermission,
+         makeNetwork: @escaping (String) throws -> PeerNetwork) {
         self.channel = channel
         self.store = store
         self.dryRun = dryRun
+        self.permission = permission
         self.makeNetwork = makeNetwork
+        accessibility = dryRun ? true : permission.isTrusted()
     }
 
     func start() {
@@ -80,13 +100,15 @@ final class HelperApp {
     /// The Accessibility permission is granted in System Settings, outside the helper: looked at
     /// every few seconds, and a change goes out in the state (the panel's hint).
     static let accessibilityCheck: Duration = .seconds(5)
-    private var accessibility = WindowShaker.isTrusted
+    /// A dry run shows it granted: no hint in the picture, and nothing asked.
+    private var accessibility: Bool
 
     private func watchAccessibility() {
+        guard !dryRun else { return }
         Task { @MainActor [weak self] in
             while let self {
                 try? await Task.sleep(for: Self.accessibilityCheck)
-                let now = WindowShaker.isTrusted
+                let now = self.permission.isTrusted()
                 if now != self.accessibility {
                     self.accessibility = now
                     self.stateChanged()
@@ -105,7 +127,8 @@ final class HelperApp {
             let network = try makeNetwork(name)
             let service = NudgeService(network: network,
                                        present: { [channel] in channel.present(effect: $0, from: $1, message: $2, seconds: $3, windowShaken: $4) },
-                                       peersChanged: { [weak self] in self?.stateChanged() })
+                                       peersChanged: { [weak self] in self?.stateChanged() },
+                                       shakeWindow: permission.shake)
             service.setMuted(store.muted)
             self.service = service
             network.onProblem = { [weak self, channel] problem in
@@ -198,8 +221,8 @@ final class HelperApp {
         case "request-accessibility":
             // The app's 開啟輔助使用權限…: the system's own prompt, for the helper (its responsible process).
             guard !dryRun else { return (false, ["error": "預覽：不要求權限"]) }
-            WindowShaker.requestPermission()
-            return (true, ["accessibility": WindowShaker.isTrusted])
+            permission.request()
+            return (true, ["accessibility": permission.isTrusted()])
         case "send":
             guard !dryRun else { return (false, ["error": "預覽：不送出"]) }
             guard let service else { return (false, ["error": "請先設定名稱"]) }
