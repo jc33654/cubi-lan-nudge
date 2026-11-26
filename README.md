@@ -67,7 +67,10 @@ zsh scripts/build.sh <簽章身分>
 
 每次：在 main 上 `git tag vX.Y.Z && git push origin vX.Y.Z`，到 Actions 核准 `release` 環境。`.github/workflows/release.yml` 確認 tag 在 main 上、`install.sh` 有 `REQUIREMENT`，匯入憑證到用完即刪的鑰匙圈，跑 `scripts/build.sh cubi-lan-nudge`（含 `check.sh`），照 `install.sh` 的方式驗簽章，把 `lan-nudge.zip` 與 `.sha256` 掛到 Release。
 
-**私鑰放在 GitHub 的風險**：能改這個 repo 的 workflow 又能讓 `release` 環境被核准的人，拿得到私鑰，可以簽出通過 `install.sh` 檢查的假輔助程式。影響只限這個套件：Cubi.app 用的是另一張憑證。懷疑外洩時重建憑證、換 secrets、改 `REQUIREMENT` 並 commit，再發新版。
+**私鑰放在 GitHub 的風險**：能改這個 repo 的 workflow 又能讓 `release` 環境被核准的人，拿得到私鑰，可以簽出通過 `install.sh` 檢查的假輔助程式。影響只限這個套件：Cubi.app 用的是另一張憑證。懷疑外洩時：
+- 重建憑證、換 secrets，`REQUIREMENT` 只留新憑證的 H 並 commit，再發新版（照下面「換憑證時 SHA-1 一定會變」那段做）。
+- 已經裝好的人要再跑一次 `install.sh` 換成新版，並重新允許系統權限。在那之前，他們裝的還是舊憑證簽的版本，用外洩私鑰簽的假輔助程式可能沿用這些權限。
+- 之後用 `LAN_NUDGE_VERSION` 指定舊版安裝會失敗：舊版是舊憑證簽的。
 
 **憑證到期**：`cubi-lan-nudge` 有效到 2036-11-22。
 - 到期後，`codesign` 找不到這個身分，簽不出新版。這是實測：同類型的自簽測試憑證過期後，回報 `no identity found`。
