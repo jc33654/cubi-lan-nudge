@@ -2,7 +2,7 @@
 
 給有裝 [Cubi](https://github.com/jc33654/cubi) 的人用的 [LAN Nudge](https://github.com/charliemail/lan-nudge)：互戳、浮層與音效改由 Cubi 呈現，區網收送沿用 LAN Nudge 原版的程式。沒有 Cubi 的人繼續用 LAN Nudge App，兩者用同一個協定（`_lannudge._tcp`，`Wire.version` 1）互通。這個套件不是 LAN Nudge 作者發佈的。
 
-**狀態：實驗中。** 需要 Cubi 0.3.0 以上（還沒發佈）。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱、暫停接收、戳附近的人（可附一句話）。
+**狀態：實驗中。** 需要 Cubi 0.3.0 以上（還沒發佈）。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱、暫停接收、戳附近的人（可附一句話）。跟 LAN Nudge v0.5.1 互通：做鬼臉收得到也送得出，對方按「確認」回的已讀會顯示出來（這版還不會送已讀）。
 
 ## 安裝
 
@@ -30,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/jc33654/cubi-lan-nudge/main/scripts
 | `lan-nudge/` | 套件本身（`manifest.json`、面板 `index.html`），安裝時整個資料夾放進 Cubi 的 plugins 資料夾；`bin/` 由 `scripts/build.sh` 放進打包的版本，不進 git |
 | `helper/` | 輔助程式（SwiftPM）。Cubi 啟動它、從 stdin 送 `hello`，它從 stdout 回報事件 |
 | `helper/Sources/LanNudgeHelper/{Protocol,Identity,PeerNetwork,ReceiveGate,WindowShaker}.swift` | 指向 `upstream/LANNudge/` 原版檔的符號連結，不是複本 |
-| `upstream/` | LAN Nudge 的 git submodule，固定在 `scripts/check.sh` 寫的 tag（目前 v0.4.0） |
+| `upstream/` | LAN Nudge 的 git submodule，固定在 `scripts/check.sh` 寫的 tag（目前 v0.5.1） |
 | `scripts/check.sh` | 確認 `upstream/` 在固定的 tag，建置並測試輔助程式 |
 | `scripts/build.sh` | 建 release 版輔助程式、簽章、打包成 `dist/lan-nudge.zip` 與 `.sha256` |
 | `scripts/licenses.sh` | 產生跟著輔助程式發佈的 `Licenses.txt` |
@@ -47,7 +47,7 @@ zsh scripts/check.sh
 跟上 LAN Nudge 的新版本：
 
 1. `git -C upstream fetch --tags && git -C upstream checkout <新 tag>`
-2. 改 `scripts/check.sh` 的 `upstream_tag` 與 `upstream_commit`，`git add upstream scripts/check.sh`
+2. 改 `scripts/check.sh` 的 `upstream_tag` 與 `upstream_commit`，`git add upstream scripts/check.sh`（`check.sh` 比對的是已經 stage 的 submodule commit，沒 add 前會說還記著舊的）
 3. `zsh scripts/check.sh`：連結的 5 個檔有改就重新建置測試；`NudgeViewShim.swift` 抄的 `NudgeView.shakeOffset` 跟原版不一樣時，測試 `theShimShakesAsTheAppDoes` 會失敗，照原版改 shim
 4. 看 LAN Nudge 的 Release notes 有沒有協定變動
 
@@ -86,7 +86,7 @@ zsh scripts/build.sh <簽章身分>
 
 ## 輔助程式
 
-- 啟動後 5 秒內沒有從 stdin 收到 Cubi 的 `{"type":"hello","protocol":1}`，就直接結束（exit 64），不開任何網路功能。所以從面板、hook 或終端機直接執行它都不會動作。收到的是別的 protocol 版本時，在 stderr 說明後以 0 結束，Cubi 不會一直重開它。
+- 啟動後 5 秒內沒有從 stdin 收到 Cubi 的 `{"type":"hello","protocol":1}`（Cubi 0.3.0 起多一個 `features`，列出它另外會的，例如 `face`；沒有或不是字串陣列就當成沒有），就直接結束（exit 64），不開任何網路功能。所以從面板、hook 或終端機直接執行它都不會動作。收到的是別的 protocol 版本時，在 stderr 說明後以 0 結束，Cubi 不會一直重開它。
 - 要先有顯示名稱才開始，跟 App 第一次開啟時一樣：沒有名稱時不監聽、不公告、不瀏覽，也不碰鑰匙圈，`state` 回 `needsName: true`。名稱由套件面板經 Cubi 傳進來（`call` 動作 `set-name`，參數 `name`），拿掉控制字元後最多 40 字，存在輔助程式自己的偏好設定（`cc.dotdot.cubi-lan-nudge` 的 `displayName`）。不會拿這台 Mac 的電腦名稱來用，因為那常常是使用者的真名。
 - 身分存在登入鑰匙圈，標籤是 `Cubi LAN Nudge Helper Identity`（也是憑證的 CN，對方看得到），跟 App 的 `LAN Nudge Identity` 分開：同一台 Mac 上的 App 與套件版，在別人的清單上是兩台裝置。第一次設定名稱時才建立。私鑰只有建立它的那個簽章（同一張憑證、同一個 bundle identifier）用得了；換憑證或換 identifier 的版本要用新的標籤，對方清單上會是一台新裝置。
 - 收：請求照 App 的 `ReceiveGate` 規則（暫停接收、限流、去重）判斷，通過了就請 Cubi 畫浮層（`present`，附帶訊息時一起帶上，`seconds` 是要顯示幾秒），等 Cubi 回答（最多 1.5 秒）才回對方 ack。顯示時間由 helper 決定，Cubi 照 `seconds` 顯示，helper 也照同一個數字排下一則。所以「已觸發」跟 App 一樣代表畫面上真的出現了。
@@ -94,9 +94,11 @@ zsh scripts/build.sh <簽章身分>
 - Cubi 回「忙碌」（另一個套件的浮層還在）時：那一則回對方「對方目前無法顯示提醒」，佇列保留，2 秒後再試，連續 5 次都忙碌才清掉；這段時間新來的照樣排隊。
 - Cubi 顯示不出來（例如鎖定畫面，或 1.5 秒內沒回答）之後 2 秒內，再來的請求回「請稍後再試」、不排隊也不再問 Cubi，讓 `present` 不會快過 Cubi 能收的速度。所以鎖定畫面時，只有第一個送出者收到「對方目前無法顯示提醒」。
 - 暫停接收：`call` 動作 `set-muted`，參數 `muted` 是 `"true"` 或 `"false"`，存在輔助程式自己的偏好設定；開著時每個請求都回「對方暫停接收」，佇列清空。
-- 預覽（Cubi 的 `--render-panel --with-service`，環境有 `CUBI_RENDER=1`）：讀已存的名稱與暫停接收，但不寫回、不上網路、不碰鑰匙圈；`state` 的 `problem` 說明是預覽。
-- 狀態：以 `state` 交給 Cubi，最多每秒一次、最後一次變化一定送出：`{"needsName","name","muted","problem","peers":[{"id","name"}]}`。`peers` 最多 50 台，id 超過 64 bytes 的不列；名稱拿掉控制字元、最多 40 字，同名時加上指紋的前 4 個十六進位字；整行超過 Cubi 的 16384 bytes 時從尾端少列幾台。
-- 送：Cubi 的 `call`，動作 `send`，參數 `peer`（清單裡的 id）、`effect`（`knock`、`zap`、`shake`）與選填的 `message`（照 App 清理、最多 60 字），回覆 `out.result` 是 App 的結果文字；「已觸發」與「已排隊」的 `ok` 是 true。還沒設定名稱時回錯誤。預覽（Cubi 的 `--render-panel --with-service`）時回「預覽：不送出」。
+- 預覽（Cubi 的 `--render-panel --with-service`，環境有 `CUBI_RENDER=1`）：讀已存的名稱與暫停接收，但不寫回、不上網路、不碰鑰匙圈；`state` 的 `problem` 說明是預覽。測試要連讀都避開使用者的設定時，加環境變數 `LAN_NUDGE_DEFAULTS_SUITE=<另一個 defaults 名稱>`：只讀那一個 domain（`persistentDomain(forName:)`，不經輔助程式自己的設定），一樣不寫回；空字串或 `cc.dotdot.cubi-lan-nudge` 本身會讓它結束（exit 64）。沒有 `CUBI_RENDER=1` 時這個變數不起作用。
+- 做鬼臉（App 0.5.0）：Cubi 的 `features` 有 `face` 就請 Cubi 畫做鬼臉；沒有的 Cubi 改畫敲門，泡泡寫「做鬼臉」（有訊息時「做鬼臉：…」，跟 Cubi 一樣以字數算，最多 60 字）。送做鬼臉給 0.5.0 以前的 App，對方回 invalid，面板寫「對方的 LAN Nudge 版本太舊，收不到做鬼臉」。
+- 已讀（App 0.5.0）：對方開了「點確認才消失」並按確認時，會回一個已讀。只認我們送出、對方收下（已觸發或已排隊）的那一則，只認原本送去的那台、只認一次（App 的 `SentLog`，記最近 50 則）；認得的在島上顯示「X 已讀」，面板寫「最近：X 已讀」。暫停接收時照樣回對方收到，但不顯示。這版還不會送出已讀（要等 Cubi 的「點確認才消失」）。
+- 狀態：以 `state` 交給 Cubi，最多每秒一次、最後一次變化一定送出：`{"needsName","name","muted","problem","lastRead","peers":[{"id","name"}]}`。`peers` 最多 50 台，id 超過 64 bytes 的不列；名稱拿掉控制字元、最多 40 字，同名時加上指紋的前 4 個十六進位字；整行超過 Cubi 的 16384 bytes 時從尾端少列幾台。
+- 送：Cubi 的 `call`，動作 `send`，參數 `peer`（清單裡的 id）、`effect`（`knock`、`zap`、`shake`、`face`）與選填的 `message`（照 App 清理、最多 60 字），回覆 `out.result` 是 App 的結果文字；「已觸發」與「已排隊」的 `ok` 是 true。還沒設定名稱時回錯誤。預覽（Cubi 的 `--render-panel --with-service`）時回「預覽：不送出」。
 - 震動晃視窗（App 的 WindowShaker，`helper/Sources/LanNudgeHelper/WindowShaker.swift` 是指向 App 原檔的符號連結）：收到震動、要請 Cubi 畫的時候，先晃前景 App 的焦點視窗 1.1 秒，再把有沒有晃到放進 `present` 的 `windowShaken`，晃到了 Cubi 就不自己晃。沒有「輔助使用」權限、沒有視窗、全螢幕視窗、開了減少動態效果、螢幕鎖定或主螢幕休眠時不晃（鎖定、休眠時 Cubi 也不畫，回 unavailable）。被限流、排隊、暫停接收的請求不會晃；每一則最多只試著晃一次，Cubi 忙碌而重試時改由 Cubi 自己晃。面板的「預覽 › 震動」不晃真實視窗（那時最前面的通常就是面板本身），只晃 Cubi。原版 WindowShaker 用到的 `NudgeView.shakeOffset` 由 `NudgeViewShim.swift` 照 App 的數字提供。
 - 輔助使用權限算在輔助程式自己頭上（Cubi 以 disclaim 啟動它）。`state` 的 `accessibility` 是目前有沒有權限，每 5 秒看一次、變了才送；`call` 動作 `request-accessibility` 跳系統詢問（只在使用者按面板的按鈕時；預覽時不跳）。
 - 狀態：`call` 動作 `status`，回覆 `out` 就是目前的 `state` 內容。面板打開時 Cubi 可能還沒收到第一個 `state`，就用它問。

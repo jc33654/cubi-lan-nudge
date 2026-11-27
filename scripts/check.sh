@@ -7,8 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-upstream_tag=v0.4.0
-upstream_commit=98d83229414e673634aefbc96dc31c99e3b9bb65
+upstream_tag=v0.5.1
+upstream_commit=0004f4912002fc33af6a4e7b3f5e71245cab4641
 
 [[ -e upstream/.git ]] || { echo "✘ upstream/ is not checked out: git submodule update --init"; exit 1; }
 recorded=$(git ls-files -s upstream | awk '$1 == "160000" { print $2 }')
@@ -16,7 +16,7 @@ recorded=$(git ls-files -s upstream | awk '$1 == "160000" { print $2 }')
 checked_out=$(git -C upstream rev-parse HEAD)
 [[ $checked_out == $upstream_commit ]] || { echo "✘ upstream/ is at $checked_out, not $upstream_tag ($upstream_commit): git submodule update"; exit 1; }
 # The helper compiles upstream's files as they are on disk, so a local edit there would be built
-# and still be called v0.4.0.
+# and still be called by the tag above.
 [[ -z $(git -C upstream status --porcelain) ]] || { echo "✘ upstream/ has local changes:"; git -C upstream status --short; exit 1; }
 # The tag is there in a full clone (a shallow CI checkout may not have it); when it is, it must agree.
 if tagged=$(git -C upstream rev-parse -q --verify "refs/tags/$upstream_tag^{commit}"); then

@@ -40,6 +40,25 @@ private func data(_ s: String) -> Data { Data(s.utf8) }
     }
 }
 
+// Cubi 0.3.0's hello as its ServiceProtocol.hello() writes it (Cubi commit a982166, its test
+// ServiceProtocolTests.swift:131), and one naming a feature a later Cubi offers.
+private let helloWithFeatures = #"{"features":[],"protocol":1,"type":"hello"}"#
+private let helloWithFace = #"{"features":["face"],"protocol":1,"type":"hello"}"#
+
+@Test func aHelloWithFeaturesIsStillAHelloAndSaysWhatCubiCanDo() {
+    #expect(CubiHello.greeting(data(helloWithFeatures)) == .accepted)
+    #expect(CubiHello.greeting(data(helloWithFace)) == .accepted)
+    #expect(CubiHello.features(data(helloWithFeatures)) == [])
+    #expect(CubiHello.features(data(helloWithFace)) == ["face"])
+    // An older Cubi says none; anything but an array of strings counts as none, the hello still taken.
+    #expect(CubiHello.features(data(cubiHello)) == [])
+    for odd in [#"{"features":"face","protocol":1,"type":"hello"}"#, #"{"features":[1],"protocol":1,"type":"hello"}"#,
+                #"{"features":null,"protocol":1,"type":"hello"}"#] {
+        #expect(CubiHello.greeting(data(odd)) == .accepted)
+        #expect(CubiHello.features(data(odd)) == [])
+    }
+}
+
 @Test func theFirstLineIsReadUpToItsNewlineOrNotAtAll() throws {
     func first(_ input: String, closing: Bool = true, timeout: TimeInterval = 1) -> Data? {
         let pipe = Pipe()

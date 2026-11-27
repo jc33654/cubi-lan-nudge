@@ -46,6 +46,11 @@ final class CubiChannel: @unchecked Sendable {
         emit(["type": "state", "data": data])
     }
 
+    /// A few seconds on the island (Cubi shows one per service every 5 s and drops the rest).
+    func notice(title: String) {
+        emit(["type": "notice", "title": Self.plain(title, limit: Self.nameLimit, fallback: "-")])
+    }
+
     /// Bytes of the `state` line `data` makes, newline not counted.
     static func stateSize(_ data: [String: Any]) -> Int {
         (try? JSONSerialization.data(withJSONObject: ["type": "state", "data": data], options: [.sortedKeys]))?.count ?? Int.max

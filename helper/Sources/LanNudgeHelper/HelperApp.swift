@@ -43,6 +43,32 @@ final class MemoryNameStore: NameStore {
         name = store.name
         muted = store.muted
     }
+    init(name: String?, muted: Bool) {
+        self.name = name
+        self.muted = muted
+    }
+}
+
+/// Where the helper keeps its name. Run by Cubi: the user's defaults. In a dry run (`CUBI_RENDER=1`,
+/// Cubi's offline panel picture): a copy in memory, nothing written, of the user's defaults, or of
+/// a test's own domain named by LAN_NUDGE_DEFAULTS_SUITE, read as that one domain alone so that the
+/// user's are not read at all. That name counts only in a dry run.
+enum StoreChoice {
+    static let suiteVariable = "LAN_NUDGE_DEFAULTS_SUITE"
+
+    struct BadSuite: Error, Equatable { let why: String }
+
+    /// `ownDomain`: the helper's bundle identifier (the user's defaults), which a test may not name.
+    /// `domain`: one persistent domain as a dictionary, nil when there is none.
+    static func store(environment: [String: String], ownDomain: String?, domain: (String) -> [String: Any]?,
+                      user: () -> NameStore) throws(BadSuite) -> (store: NameStore, dryRun: Bool) {
+        guard environment["CUBI_RENDER"] == "1" else { return (user(), false) }
+        guard let suite = environment[suiteVariable] else { return (MemoryNameStore(copying: user()), true) }
+        guard !suite.isEmpty else { throw BadSuite(why: "\(suiteVariable) 是空的") }
+        guard suite != ownDomain else { throw BadSuite(why: "\(suiteVariable) 不能是使用者自己的設定（\(suite)）") }
+        let values = domain(suite) ?? [:]
+        return (MemoryNameStore(name: values[DefaultsNameStore.key] as? String, muted: values[DefaultsNameStore.mutedKey] as? Bool ?? false), true)
+    }
 }
 
 /// The Accessibility permission as the helper sees it. Asking the system (even only whether it is
@@ -73,7 +99,11 @@ final class HelperApp {
     private let makeNetwork: (String) throws -> PeerNetwork
     private let dryRun: Bool
     private let permission: AccessibilityPermission
+    /// What Cubi said it can do in its hello (`features`).
+    private let cubiFeatures: Set<String>
     private(set) var service: NudgeService?
+    /// The last read receipt, as the panel shows it: whose.
+    private(set) var lastRead: String?
     /// What stops it from working, for the panel to show (the keychain, local network access).
     private(set) var problem: String?
     private var stateDue = false
@@ -82,11 +112,12 @@ final class HelperApp {
     /// `makeNetwork`: the identity and PeerNetwork for a name; started only once a name is set.
     /// `accessibility` has no default so that no test can reach the system's by leaving it out.
     init(channel: CubiChannel, store: NameStore, dryRun: Bool = false, accessibility permission: AccessibilityPermission,
-         makeNetwork: @escaping (String) throws -> PeerNetwork) {
+         cubiFeatures: Set<String> = [], makeNetwork: @escaping (String) throws -> PeerNetwork) {
         self.channel = channel
         self.store = store
         self.dryRun = dryRun
         self.permission = permission
+        self.cubiFeatures = cubiFeatures
         self.makeNetwork = makeNetwork
         accessibility = dryRun ? true : permission.isTrusted()
     }
@@ -128,7 +159,8 @@ final class HelperApp {
             let service = NudgeService(network: network,
                                        present: { [channel] in channel.present(effect: $0, from: $1, message: $2, seconds: $3, windowShaken: $4) },
                                        peersChanged: { [weak self] in self?.stateChanged() },
-                                       shakeWindow: permission.shake)
+                                       shakeWindow: permission.shake, cubiFeatures: cubiFeatures,
+                                       readReceived: { [weak self] in self?.read(by: $0) })
             service.setMuted(store.muted)
             self.service = service
             network.onProblem = { [weak self, channel] problem in
@@ -143,6 +175,20 @@ final class HelperApp {
         }
     }
 
+    /// A read receipt for one of ours: a few seconds on the island, and the panel's last line.
+    func read(by name: String) {
+        lastRead = name
+        channel.notice(title: Self.readTitle(name))
+        stateChanged()
+    }
+
+    /// "X 已讀" within Cubi's title limit: a long name (a label may be 45 characters) is cut, never
+    /// the 已讀.
+    static func readTitle(_ name: String) -> String {
+        let said = " 已讀"
+        return CubiChannel.plain(name, limit: CubiChannel.nameLimit - said.count, fallback: "?") + said
+    }
+
     private func setProblem(_ text: String?) {
         problem = text.map { CubiChannel.plain($0, limit: CubiChannel.logLimit, fallback: "-") }
         stateChanged()
@@ -152,11 +198,13 @@ final class HelperApp {
 
     /// What Cubi keeps for the panel: whether a name is needed, the name, what is wrong if anything,
     /// and the peers, kept under Cubi's line limit by leaving peers off the end.
-    static func stateData(name: String?, peers: [Peer], problem: String? = nil, muted: Bool = false, accessibility: Bool = true) -> [String: Any] {
+    static func stateData(name: String?, peers: [Peer], problem: String? = nil, muted: Bool = false, accessibility: Bool = true,
+                          lastRead: String? = nil) -> [String: Any] {
         var list = NudgeService.list(peers)
         var data: [String: Any] = ["needsName": name == nil, "muted": muted, "accessibility": accessibility, "peers": list]
         if let name { data["name"] = name }
         if let problem { data["problem"] = problem }
+        if let lastRead { data["lastRead"] = lastRead }
         while CubiChannel.stateSize(data) > CubiChannel.lineLimit, !list.isEmpty {
             list.removeLast()
             data["peers"] = list
@@ -174,7 +222,8 @@ final class HelperApp {
     private func sendState() {
         guard stateDue else { stateScheduled = false; return }
         stateDue = false
-        channel.state(Self.stateData(name: store.name, peers: service?.peers ?? [], problem: problem, muted: store.muted, accessibility: accessibility))
+        channel.state(Self.stateData(name: store.name, peers: service?.peers ?? [], problem: problem, muted: store.muted, accessibility: accessibility,
+                                     lastRead: lastRead))
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.stateInterval)
             self?.sendState()
@@ -201,18 +250,20 @@ final class HelperApp {
             return (true, ["muted": store.muted])
         case "status":
             // What the last `state` said, asked for: Cubi has none until the first is sent.
-            return (true, Self.stateData(name: store.name, peers: service?.peers ?? [], problem: problem, muted: store.muted, accessibility: accessibility))
+            return (true, Self.stateData(name: store.name, peers: service?.peers ?? [], problem: problem, muted: store.muted, accessibility: accessibility,
+                                         lastRead: lastRead))
         case "preview":
             // The app's 預覽動畫: on this Mac only, nothing over the network.
             guard let name = call.args["effect"], let effect = NudgeService.effect(cubi: name) else {
-                return (false, ["error": "effect 只能是 knock、zap、shake"])
+                return (false, ["error": "effect 只能是 knock、zap、shake、face"])
             }
             // An optional message, cleaned as a sent one is, so it looks as it would arrive.
             let message = NudgeMessage.sanitize(call.args["message"])
             // With the network up, through the service: nudges arriving meanwhile queue behind it.
+            let asked = NudgeService.shown(effect, message: message, features: cubiFeatures)
             let answer = service?.preview(effect, from: store.name ?? "預覽", message: message)
-                ?? channel.present(effect: name, from: store.name ?? "預覽", message: message,
-                                   seconds: NudgeService.displaySeconds(message: message), windowShaken: false)
+                ?? channel.present(effect: asked.effect, from: store.name ?? "預覽", message: asked.message,
+                                   seconds: NudgeService.displaySeconds(message: asked.message), windowShaken: false)
             switch answer {
             case .shown: return (true, ["result": "預覽中"])
             case .busy: return (false, ["error": "上一則還在畫面上"])

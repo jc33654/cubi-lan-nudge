@@ -106,7 +106,7 @@ struct NudgeServiceTests {
         }
     }
 
-    // The app's v0.4.0 rules, in time.
+    // The app's rules (the same in v0.4.0 and v0.5.1), in time.
     @Test func queueMuteAndRefusalFollowTheApp() throws {
         defer { Self.labels.forEach(Self.deleteIdentity) }
         Self.labels.forEach(Self.deleteIdentity)

@@ -56,6 +56,7 @@
     </div>
     <label class="ln-line"><input id="muted" type="checkbox"> <span>暫停接收</span></label>
     <!-- Room here for 願意接收超～醒目通知 once the protocol carries it. -->
+    <p id="last-read" class="cubi-muted ln-text" hidden></p>
     <p id="problem" class="cubi-pill danger ln-problem" hidden></p>
     <div id="ax" class="cubi-pill warning ln-problem" hidden>
       <span>沒開「輔助使用」，別人震你時只會晃 Cubi，不會晃你的視窗。</span>
@@ -76,6 +77,7 @@
       <button class="cubi-btn small" data-preview="zap">⚡ 觸電</button>
       <button class="cubi-btn small" data-preview="shake">〰 震動</button>
       <button class="cubi-btn small" data-preview="knock">✊ 敲門</button>
+      <button class="cubi-btn small" data-preview="face">😝 做鬼臉</button>
       <button id="preview-more" class="cubi-btn small">附訊息…</button>
       <span id="preview-result" class="ln-result"></span>
     </div>
@@ -91,7 +93,7 @@ const bridge = window.webkit?.messageHandlers?.cubi;
 const NAME_LIMIT = 40, MESSAGE_LIMIT = 60, RESULT_SECONDS = 5;
 /** Cubi's answer when the service is off: the page's own heading says so already. */
 const NOT_RUNNING = "背景服務沒有在跑";
-const EFFECTS = [["zap", "⚡ 觸電"], ["shake", "〰 震動"], ["knock", "✊ 敲門"]];
+const EFFECTS = [["zap", "⚡ 觸電"], ["shake", "〰 震動"], ["knock", "✊ 敲門"], ["face", "😝 做鬼臉"]];
 const segmenter = new Intl.Segmenter("zh-Hant", { granularity: "grapheme" });
 /** Characters as a person counts them (and as the helper's Swift does), not UTF-16 units. */
 const graphemes = s => [...segmenter.segment(s)].length;
@@ -152,6 +154,9 @@ function render(state) {
   $("ax").hidden = state.accessibility !== false;
   $("problem").hidden = !state.problem;
   $("problem").textContent = state.problem ?? "";
+  // The last read receipt for one of ours (a receiver who clicked 確認).
+  $("last-read").hidden = !state.lastRead;
+  $("last-read").textContent = state.lastRead ? `最近：${state.lastRead} 已讀` : "";
 
   const peers = Array.isArray(state.peers) ? state.peers : [];
   $("empty").hidden = peers.length > 0;

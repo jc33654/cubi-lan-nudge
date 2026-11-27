@@ -30,6 +30,15 @@ enum CubiHello {
 
     static func accepts(_ line: Data) -> Bool { greeting(line) == .accepted }
 
+    /// What else this Cubi can do (`features`, Cubi 0.3.0): `face` for the fourth effect, and so on.
+    /// An older Cubi sends none, and anything but an array of strings counts as none, so the hello
+    /// itself is still taken.
+    static func features(_ line: Data) -> Set<String> {
+        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let list = object["features"] as? [String] else { return [] }
+        return Set(list)
+    }
+
     /// Reads stdin up to the first newline, within `timeout`; nil when nothing complete came.
     static func readFirstLine(from handle: FileHandle = .standardInput, timeout: TimeInterval = timeout) -> Data? {
         final class Box: @unchecked Sendable { var line: Data? }

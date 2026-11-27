@@ -9,7 +9,8 @@ func fail(_ message: String, code: Int32) -> Never {
     exit(code)
 }
 
-switch CubiHello.readFirstLine().map(CubiHello.greeting) ?? .notHello {
+let hello = CubiHello.readFirstLine()
+switch hello.map(CubiHello.greeting) ?? .notHello {
 case .accepted:
     break
 case .otherProtocol(let n):
@@ -25,11 +26,18 @@ case .notHello:
 /// dev.lannudge.cubi-helper kept theirs under "Cubi LAN Nudge Identity", which this one cannot use.
 let identityLabel = "Cubi LAN Nudge Helper Identity"
 
-// Cubi's offline panel picture: the name as stored, nothing written, off the network and keychain.
-let dryRun = ProcessInfo.processInfo.environment["CUBI_RENDER"] == "1"
+// Cubi's offline panel picture (a dry run): the name as stored, nothing written, off the network and
+// keychain; a test of it names its own defaults so the user's are not even read (StoreChoice).
+let chosen: (store: NameStore, dryRun: Bool)
+do {
+    chosen = try StoreChoice.store(environment: ProcessInfo.processInfo.environment, ownDomain: Bundle.main.bundleIdentifier,
+                                   domain: { UserDefaults.standard.persistentDomain(forName: $0) }, user: { DefaultsNameStore() })
+} catch {
+    fail(error.why, code: 64)
+}
 let channel = CubiChannel()
-let app = HelperApp(channel: channel, store: dryRun ? MemoryNameStore(copying: DefaultsNameStore()) : DefaultsNameStore(),
-                    dryRun: dryRun, accessibility: .system) { name in
+let app = HelperApp(channel: channel, store: chosen.store, dryRun: chosen.dryRun, accessibility: .system,
+                    cubiFeatures: hello.map(CubiHello.features) ?? []) { name in
     PeerNetwork(identity: try LocalIdentity.loadOrCreate(label: identityLabel), displayName: name)
 }
 app.start()
