@@ -9,6 +9,9 @@ import Testing
 private final class MemoryNames: NameStore {
     var name: String?
     var muted = false
+    var loud = false
+    var sticky = false
+    var readReceipts = true
 }
 
 private struct NoNetwork: Error {}
@@ -122,6 +125,7 @@ private final class MemoryDefaults: StringDefaults {
     var values: [String: Any] = [:]
     func string(forKey key: String) -> String? { values[key] as? String }
     func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+    func object(forKey key: String) -> Any? { values[key] }
     func set(_ value: Any?, forKey key: String) { values[key] = value }
 }
 

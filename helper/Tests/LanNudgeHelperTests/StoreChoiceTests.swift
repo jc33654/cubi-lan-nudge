@@ -13,6 +13,9 @@ private let ownDomain = "cc.dotdot.cubi-lan-nudge"
 private final class Names: NameStore {
     var name: String?
     var muted: Bool
+    var loud = false
+    var sticky = false
+    var readReceipts = true
     init(name: String?, muted: Bool) { self.name = name; self.muted = muted }
 }
 

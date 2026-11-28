@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- One file on purpose, past 300 lines: Cubi loads a panel as a string with no base URL, so a
+     script or style beside it never loads (Cubi's docs/plugins/reference.md, panel.file). -->
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
@@ -26,6 +28,12 @@
   .ln-text { overflow-wrap: anywhere; }
   .ln-problem { display: block; margin: 0; padding: 8px 10px; border-radius: 8px; white-space: normal; overflow-wrap: anywhere; }
   .ln-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  /* Three classes: the style kit's .cubi-btn.small sets 12px and would win a tie. */
+  .cubi-btn.small.ln-gear { font-size: 17px; line-height: 1; }
+  #settings .ln-line { margin-top: 6px; }
+  .ln-hint { margin: 0 0 4px 30px; font-size: 12px; }
+  #settings .ln-sub { margin: 2px 0 0 30px; }
+  .ln-sub.ln-off { opacity: 0.45; }
 </style>
 </head>
 <body>
@@ -52,10 +60,19 @@
     <div class="ln-head">
       <span id="me" class="ln-name"></span>
       <button id="rename" class="cubi-btn small">改名</button>
+      <button id="gear" class="cubi-btn small ln-gear" aria-label="接收設定" aria-expanded="false" aria-controls="settings">⚙︎</button>
       <span id="pill" class="cubi-pill"></span>
     </div>
-    <label class="ln-line"><input id="muted" type="checkbox"> <span>暫停接收</span></label>
-    <!-- Room here for 願意接收超～醒目通知 once the protocol carries it. -->
+    <div id="settings" class="cubi-card" hidden>
+      <h2 class="cubi-section-title">接收設定</h2>
+      <label class="ln-line"><input id="muted" type="checkbox"> <span>暫停接收</span></label>
+      <label class="ln-line"><input id="loud" type="checkbox"> <span>超～醒目</span></label>
+      <p class="cubi-muted ln-text ln-hint">收到的提醒放大在螢幕中央。</p>
+      <label class="ln-line"><input id="sticky" type="checkbox"> <span>點確認才消失</span></label>
+      <p class="cubi-muted ln-text ln-hint">附訊息的提醒停在右下角，按「確認」才收起來。</p>
+      <label id="receipts-line" class="ln-line ln-sub"><input id="receipts" type="checkbox"> <span>點確認時通知對方已讀</span></label>
+      <p id="settings-result" class="ln-result"></p>
+    </div>
     <p id="last-read" class="cubi-muted ln-text" hidden></p>
     <p id="problem" class="cubi-pill danger ln-problem" hidden></p>
     <div id="ax" class="cubi-pill warning ln-problem" hidden>
@@ -101,8 +118,9 @@ const $ = id => document.getElementById(id);
 let current = null;
 /** Renaming: states keep coming (peers change), but the page stays on the name until saved or cancelled. */
 let renaming = false;
-/** A 暫停接收 change on its way: states from before it must not flip the box back meanwhile. */
-let muting = false;
+/** 接收設定 changes on their way: states from before one must not flip its box back meanwhile. */
+const SETTINGS = ["muted", "loud", "sticky", "receipts"];
+const changing = new Set();
 
 function show(view) {
   for (const id of ["off", "naming", "ready"]) $(id).hidden = id !== view;
@@ -146,7 +164,8 @@ function render(state) {
   const listEl = $("list"), y = window.scrollY, top = listEl.scrollTop;
   if (!renaming) show("ready");
   $("me").textContent = state.name ?? "";
-  if (!muting) $("muted").checked = !!state.muted;
+  for (const key of SETTINGS) if (!changing.has(key)) $(key).checked = !!state[key];
+  syncReceipts();
   const [label, tone] = state.problem ? ["網路問題", "danger"] : state.muted ? ["已暫停", "warning"] : ["接收中", "good"];
   $("pill").textContent = label;
   $("pill").className = "cubi-pill " + tone;
@@ -262,15 +281,36 @@ $("name-cancel").addEventListener("click", () => {
   renaming = false;
   render(current);
 });
-$("muted").addEventListener("change", async e => {
-  muting = true;
-  const r = await call("set-muted", { muted: e.target.checked ? "true" : "false" });
-  muting = false;
-  if (!r.ok) {
-    e.target.checked = !e.target.checked;
-    say($("preview-result"), r);
-  }
+$("gear").addEventListener("click", () => {
+  const open = $("settings").hidden;
+  $("settings").hidden = !open;
+  $("gear").classList.toggle("primary", open);
+  $("gear").setAttribute("aria-expanded", String(open));
 });
+/** 點確認時通知對方已讀 counts only with 點確認才消失: greyed while that is off, its own choice kept. */
+function syncReceipts() {
+  const on = $("sticky").checked;
+  $("receipts").disabled = !on;
+  $("receipts-line").classList.toggle("ln-off", !on);
+}
+/** One 接收設定 box and the call that keeps it; refused, the box goes back and says why. */
+function setting(key, send) {
+  $(key).addEventListener("change", async e => {
+    changing.add(key);
+    syncReceipts();
+    const r = await send(e.target.checked ? "true" : "false");
+    changing.delete(key);
+    if (!r.ok) {
+      e.target.checked = !e.target.checked;
+      say($("settings-result"), r);
+      syncReceipts();
+    }
+  });
+}
+setting("muted", v => call("set-muted", { muted: v }));
+setting("loud", v => call("set-loud", { loud: v }));
+setting("sticky", v => call("set-sticky", { sticky: v }));
+setting("receipts", v => call("set-receipts", { receipts: v }));
 $("ax-open").addEventListener("click", async () => {
   const r = await call("request-accessibility");
   if (!r.ok) say($("preview-result"), r);

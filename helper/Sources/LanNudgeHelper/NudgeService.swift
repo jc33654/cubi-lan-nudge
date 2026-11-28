@@ -16,6 +16,12 @@ final class NudgeService {
     /// Cubi busy with another overlay: try the line again this much later, this many times.
     static let busyRetry: TimeInterval = 2
     static let busyRetries = 5
+    /// 點確認才消失 on: the screen locked or asleep counts as busy (the app's), and the line is tried
+    /// again this often until it is back.
+    static let awayRetry: TimeInterval = 5
+    /// The app's line: 5, one each; with 點確認才消失 10, three each (AppModel's queueLimit, perSenderLimit).
+    static let queueLimits = (capacity: 5, perSender: 1)
+    static let stickyQueueLimits = (capacity: 10, perSender: 3)
     /// At most this many peers are listed, and none whose id (a Bonjour service name) is longer.
     static let peerLimit = 50
     static let idLimit = 64
@@ -27,10 +33,13 @@ final class NudgeService {
         /// The real window was tried for this one already (or is not to be): never again, however
         /// often Cubi is busy; Cubi shakes its own Cubi instead.
         var windowTried = false
+        /// The request's id and its sender's fingerprint, for the read receipt; nil for a preview.
+        var request: UUID? = nil
+        var sender: String? = nil
     }
 
     private let network: PeerNetwork
-    private let present: (_ effect: String, _ from: String, _ message: String?, _ seconds: TimeInterval, _ windowShaken: Bool) -> CubiChannel.Presented
+    private let present: (CubiChannel.Ask) -> (answer: CubiChannel.Presented, id: Int)
     /// The app's WindowShaker on the front window, unless Reduce Motion is on, as the app's overlay
     /// does; true when it started shaking. Tests put their own in.
     private let shakeWindow: () -> Bool
@@ -45,8 +54,16 @@ final class NudgeService {
     private let cubiFeatures: Set<String>
     /// A read receipt for one of ours, with the receiver's name (not while receiving is paused).
     private let readReceived: (String) -> Void
-    /// One of ours on screen; cleared by its timer, which then shows the next (the app's flag).
+    /// The screen locked or the main display asleep; tests put their own in.
+    private let screenAway: () -> Bool
+    private let log: (String) -> Void
+    /// One of ours on screen; cleared by its timer, which then shows the next (the app's flag), or,
+    /// a sticky one, by its `confirmed`.
     private var showing = false
+    /// The sticky one on screen: its `present` id, and whom to tell it was read.
+    private var onScreen: (present: Int, request: UUID?, sender: String?)?
+    /// Waiting for the screen to come back (點確認才消失 only); cleared by the `awayRetry` timer.
+    private var awayWait = false
     /// Cubi answered busy; cleared by the retry timer.
     private var cubiBusy = false
     private var busyTries = 0
@@ -54,13 +71,19 @@ final class NudgeService {
     private var retrying: Pending?
     private var refusedAt: Date?
     private(set) var muted = false
+    /// 超～醒目, 點確認才消失 and 點確認時通知對方已讀, as set in the panel.
+    private(set) var loud = false
+    private(set) var sticky = false
+    private(set) var readReceipts = true
     private(set) var peers: [Peer] = []
 
-    init(network: PeerNetwork, present: @escaping (String, String, String?, TimeInterval, Bool) -> CubiChannel.Presented,
+    init(network: PeerNetwork, present: @escaping (CubiChannel.Ask) -> (answer: CubiChannel.Presented, id: Int),
          peersChanged: @escaping () -> Void,
          shakeWindow: @escaping () -> Bool,
          cubiFeatures: Set<String> = [],
          readReceived: @escaping (String) -> Void = { _ in },
+         screenAway: @escaping () -> Bool = NudgeService.isScreenAway,
+         log: @escaping (String) -> Void = { _ in },
          after: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> Void = NudgeService.sleepThen) {
         self.network = network
         self.present = present
@@ -68,23 +91,11 @@ final class NudgeService {
         self.peersChanged = peersChanged
         self.cubiFeatures = cubiFeatures
         self.readReceived = readReceived
+        self.screenAway = screenAway
+        self.log = log
         self.after = after
         network.onRequest = { [weak self] in self?.receive(from: $0, $1) }
         network.onPeersChanged = { [weak self] in self?.setPeers($0) }
-    }
-
-    /// Not with Reduce Motion (as the app's overlay), nor while the screen is locked or the main display
-    /// asleep: a window shaking with no Cubi to see is worse than none. Cubi answers those unavailable.
-    static func mayShakeWindow() -> Bool {
-        let locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
-        return !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !locked && CGDisplayIsAsleep(CGMainDisplayID()) == 0
-    }
-
-    nonisolated static func sleepThen(_ seconds: TimeInterval, _ work: @escaping @MainActor () -> Void) {
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(seconds))
-            work()
-        }
     }
 
     func setPeers(_ list: [Peer]) {
@@ -100,65 +111,47 @@ final class NudgeService {
         if on { dropLine() }
     }
 
+    func setLoud(_ on: Bool) { loud = on }
+    func setReadReceipts(_ on: Bool) { readReceipts = on }
+
+    /// As the app's 點確認才消失: a longer line, and the screen away keeps it waiting.
+    func setSticky(_ on: Bool) {
+        sticky = on
+        let limits = on ? Self.stickyQueueLimits : Self.queueLimits
+        queue.capacity = limits.capacity
+        queue.perSender = limits.perSender
+    }
+
+    /// 確認 on the sticky one this `present` id asked for: its sender is told it was read (unless
+    /// 點確認時通知對方已讀 is off; a preview has none), and after the app's gap the next follows.
+    /// Any other id is not ours to act on.
+    func confirmed(_ id: Int) {
+        guard let shown = onScreen, shown.present == id else { return }
+        onScreen = nil
+        if readReceipts, let request = shown.request, let sender = shown.sender { sendRead(request, to: sender) }
+        after(Self.queueGap) { [weak self] in
+            self?.showing = false
+            self?.showNext()
+        }
+    }
+
+    /// The app's read receipt, to the device the nudge came from if it is still listed.
+    private func sendRead(_ request: UUID, to sender: String) {
+        guard let peer = peers.first(where: { sender.hasPrefix($0.hint) }) else {
+            return log("已讀沒有送出：對方不在附近的清單上")
+        }
+        Task { [network, log] in
+            let outcome = await network.sendReadReceipt(for: request, to: peer)
+            if outcome != .ack(.displayed) { log("已讀沒有送出：\(outcome.message)") }
+        }
+    }
+
     var waiting: Int { queue.count + (retrying == nil ? 0 : 1) }
 
     private func dropLine() {
         queue.removeAll()
         retrying = nil
         busyTries = 0
-    }
-
-    /// The app's own wording for the effect names Cubi knows.
-    static func cubiEffect(_ effect: Effect) -> String {
-        switch effect {
-        case .cartoonShock: "zap"
-        case .shake: "shake"
-        case .knock: "knock"
-        case .funnyFace: "face"
-        }
-    }
-
-    /// What Cubi is asked to show: the effect's own name, but a funny face as a knock saying so where
-    /// this Cubi has no `face` yet. The message stays within Cubi's limit, counted as Cubi counts it
-    /// (characters, CubiChannel.plain).
-    static func shown(_ effect: Effect, message: String?, features: Set<String>) -> (effect: String, message: String?) {
-        guard effect == .funnyFace, !features.contains("face") else { return (cubiEffect(effect), message) }
-        let said = message.map { "做鬼臉：\($0)" } ?? "做鬼臉"
-        return ("knock", CubiChannel.plain(said, limit: CubiChannel.messageLimit, fallback: "做鬼臉"))
-    }
-
-    static func effect(cubi name: String) -> Effect? {
-        Effect.allCases.first { cubiEffect($0) == name }
-    }
-
-    /// The app's automatic display time: the animation alone, or with a message 3 s and 1 s per
-    /// 10 characters, at most 8 s, so it can be read (AppModel.durations, the same in v0.4.0 and v0.5.1).
-    nonisolated static func displaySeconds(message: String?) -> TimeInterval {
-        guard let message else { return overlaySeconds }
-        return max(overlaySeconds, min(3 + Double(message.count / 10), 8))
-    }
-
-    /// The app's list labels, by peer id: the name made plain, and when two plain names are the
-    /// same, the first four hex digits of the advertised fingerprint hint ("?" if it has none).
-    /// Every part comes from the peer's own Bonjour record, so the whole label is made plain again.
-    static func labels(for peers: [Peer]) -> [String: String] {
-        let names = peers.map { CubiChannel.plain($0.name, limit: CubiChannel.nameLimit, fallback: "未知裝置") }
-        var labels: [String: String] = [:]
-        for (peer, name) in zip(peers, names) {
-            var label = name
-            if names.filter({ $0 == name }).count > 1 {
-                let hex = String(peer.hint.unicodeScalars.filter { ("0"..."9").contains($0) || ("A"..."F").contains($0) || ("a"..."f").contains($0) }.prefix(4))
-                label += "・" + (hex.isEmpty ? "?" : hex)
-            }
-            labels[peer.id] = CubiChannel.plain(label, limit: CubiChannel.nameLimit + 5, fallback: "未知裝置")
-        }
-        return labels
-    }
-
-    /// The list for Cubi: `peerLimit` at most, ids no longer than `idLimit` bytes.
-    static func list(_ peers: [Peer]) -> [[String: String]] {
-        let labels = labels(for: peers)
-        return peers.filter { $0.id.utf8.count <= idLimit }.prefix(peerLimit).map { ["id": $0.id, "name": labels[$0.id] ?? "未知裝置"] }
     }
 
     // MARK: - Receiving
@@ -178,15 +171,18 @@ final class NudgeService {
             // The name comes from the sender's own Bonjour record and can be spoofed, as in the app.
             let name = peers.first { sender.hasPrefix($0.hint) }.flatMap { Self.labels(for: peers)[$0.id] }
                 ?? "未知裝置（\(CubiChannel.plain(String(sender.prefix(4)), limit: 4, fallback: "?"))）"
+            let item = Pending(effect: effect, from: name, message: message, request: id, sender: sender)
             let refused = refusedAt.map { now.timeIntervalSince($0) < Self.overlaySeconds } ?? false
-            let waitable = showing || cubiBusy
+            // 點確認才消失: the screen away counts as busy (the app's), so what arrives waits for it.
+            if sticky, !showing, !cubiBusy, screenAway() { waitForScreen() }
+            let waitable = showing || cubiBusy || awayWait
             return gate.decide(sender: sender, id: id, now: now, muted: muted, busy: waitable || refused,
                                acceptsQueued: acceptsQueued,
                                // Only behind something that will end; after a refusal there is nothing to wait for.
-                               enqueue: { waitable && queue.add(Pending(effect: effect, from: name, message: message), from: sender) }) {
+                               enqueue: { waitable && queue.add(item, from: sender) }) {
                 // Cubi busy with another plugin's overlay: this one is answered not shown, and the
                 // ones after it wait for the retry.
-                show(Pending(effect: effect, from: name, message: message), now: now) == .shown
+                show(item, now: now) == .shown
             }
         }
     }
@@ -199,21 +195,26 @@ final class NudgeService {
     }
 
     /// Asks Cubi to show it for its display time. Shown: the next follows when that time and the
-    /// gap are up. Busy: tried again later. Unavailable: others are turned away for a while.
+    /// gap are up, or a sticky one's `confirmed` and the gap. Busy: tried again later. Unavailable:
+    /// others are turned away for a while; with 點確認才消失 they wait for the screen instead.
     private func show(_ item: Pending, now: Date) -> CubiChannel.Presented {
-        let asked = Self.shown(item.effect, message: item.message, features: cubiFeatures)
-        let seconds = Self.displaySeconds(message: asked.message)
         // The app's WindowShaker checks and starts in one call, so the window goes first; Cubi is
         // told whether it did, and shakes its own Cubi when not.
         let shaken = item.effect == .shake && !item.windowTried && shakeWindow()
-        let answer = present(asked.effect, item.from, asked.message, seconds, shaken)
+        let ask = Self.ask(item.effect, from: item.from, message: item.message, windowShaken: shaken,
+                           features: cubiFeatures, loud: loud, sticky: sticky)
+        let (answer, id) = present(ask)
         switch answer {
         case .shown:
             showing = true
             busyTries = 0
-            after(seconds + Self.queueGap) { [weak self] in
-                self?.showing = false
-                self?.showNext()
+            if ask.sticky {
+                onScreen = (id, item.request, item.sender)
+            } else {
+                after(ask.seconds + Self.queueGap) { [weak self] in
+                    self?.showing = false
+                    self?.showNext()
+                }
             }
         case .busy:
             cubiBusy = true
@@ -223,16 +224,31 @@ final class NudgeService {
             }
         case .unavailable:
             refusedAt = now
+            if sticky { waitForScreen() }
         }
         return answer
     }
 
+    /// 點確認才消失: the line waits for the screen, looked at again every `awayRetry`.
+    private func waitForScreen() {
+        guard !awayWait else { return }
+        awayWait = true
+        after(Self.awayRetry) { [weak self] in
+            self?.awayWait = false
+            self?.showNext()
+        }
+    }
+
     /// As the app: the next in line, unless receiving is paused. Cubi busy keeps the line, up to
     /// `busyRetries` tries; one Cubi cannot show (the screen went to sleep or locked) ends it,
-    /// stale by the time the user is back.
+    /// stale by the time the user is back, unless 點確認才消失 is on: then the line waits for the screen.
     func showNext(now: Date = .now) {
-        guard !muted, !showing, !cubiBusy, let next = retrying ?? queue.next() else { return }
+        guard !muted, !showing, !cubiBusy, !awayWait, let next = retrying ?? queue.next() else { return }
         retrying = nil
+        if sticky, screenAway() {
+            retrying = next
+            return waitForScreen()
+        }
         switch show(next, now: now) {
         case .shown:
             break
@@ -242,7 +258,8 @@ final class NudgeService {
             again.windowTried = true
             if busyTries < Self.busyRetries { retrying = again } else { dropLine() }
         case .unavailable:
-            dropLine()
+            // show() started waiting for the screen when 點確認才消失 is on.
+            if sticky { retrying = next } else { dropLine() }
         }
     }
 

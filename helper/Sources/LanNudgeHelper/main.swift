@@ -42,8 +42,8 @@ let app = HelperApp(channel: channel, store: chosen.store, dryRun: chosen.dryRun
 }
 app.start()
 
-// stdin after hello: `presented` answers wake the waiting request; `call`s run on the main actor.
-// Its end (Cubi quit, the plugin turned off) ends the helper.
+// stdin after hello: `presented` answers wake the waiting request; `call`s and `confirmed`s run on
+// the main actor. Its end (Cubi quit, the plugin turned off) ends the helper.
 Thread.detachNewThread {
     var buffer = Data()
     while true {
@@ -53,10 +53,16 @@ Thread.detachNewThread {
         while let nl = buffer.firstIndex(of: 0x0a) {
             let line = Data(buffer[buffer.startIndex..<nl])
             buffer = Data(buffer[buffer.index(after: nl)...])
-            guard let call = channel.take(line) else { continue }
-            Task { @MainActor in
-                let result = await app.handle(call)
-                channel.reply(id: call.id, ok: result.ok, out: result.out)
+            switch channel.take(line) {
+            case .call(let call):
+                Task { @MainActor in
+                    let result = await app.handle(call)
+                    channel.reply(id: call.id, ok: result.ok, out: result.out)
+                }
+            case .confirmed(let id):
+                Task { @MainActor in app.confirmed(id) }
+            case nil:
+                continue
             }
         }
         // A line past Cubi's own limit is not one of Cubi's.

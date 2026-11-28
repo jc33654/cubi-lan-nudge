@@ -11,9 +11,9 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct NudgeServiceTests {
-    private static let labels = ["Cubi LAN Nudge Test A", "Cubi LAN Nudge Test B"]
+    static let labels = ["Cubi LAN Nudge Test A", "Cubi LAN Nudge Test B"]
 
-    private static func deleteIdentity(_ label: String) {
+    static func deleteIdentity(_ label: String) {
         SecItemDelete([kSecClass: kSecClassCertificate, kSecAttrLabel: label] as CFDictionary)
         SecItemDelete([kSecClass: kSecClassKey, kSecAttrLabel: label] as CFDictionary)
     }
@@ -35,7 +35,7 @@ struct NudgeServiceTests {
         // The receiving side: Cubi's answer is whatever `shown` says.
         var asked: [(effect: String, from: String, message: String?)] = []
         let receiverNetwork = PeerNetwork(identity: b, displayName: "B", advertise: false)
-        let receiver = NudgeService(network: receiverNetwork, present: { asked.append(($0, $1, $2)); _ = ($3, $4); return .shown }, peersChanged: {},
+        let receiver = NudgeService(network: receiverNetwork, present: { asked.append(($0.effect, $0.from, $0.message)); return (.shown, asked.count) }, peersChanged: {},
                                     shakeWindow: { false })
         defer { withExtendedLifetime(receiver) {} }
         receiverNetwork.startListener()
@@ -48,7 +48,7 @@ struct NudgeServiceTests {
 
         // The sending side, with the receiver as its one peer.
         let senderNetwork = PeerNetwork(identity: a, displayName: "A", advertise: false)
-        let sender = NudgeService(network: senderNetwork, present: { _, _, _, _, _ in .shown }, peersChanged: {}, shakeWindow: { false })
+        let sender = NudgeService(network: senderNetwork, present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false })
         sender.setPeers([Peer(id: "LANNudge-B", name: "B", hint: Fingerprint.hint(b.fingerprint), candidates: [endpoint])])
 
         // Over the network, with a message: drawn, triggered; the message reaches Cubi as the app
@@ -69,22 +69,27 @@ struct NudgeServiceTests {
     }
 
     /// A service off the network whose timers run by hand, Cubi's answer set at will (`answer`),
-    /// and what it was asked: effect, from, message, seconds.
+    /// and what it was asked (its `present` ids are 1, 2, … in order). Also used by
+    /// NudgeServiceTests+Sticky.swift.
     @MainActor
-    private final class Rig {
+    final class Rig {
         var answer = CubiChannel.Presented.shown
-        var asked: [(effect: String, from: String, message: String?, seconds: TimeInterval, windowShaken: Bool)] = []
+        var asked: [CubiChannel.Ask] = []
         /// The window shaker's stand-in: what it answers, and how many times it was asked.
         var canShake = true
         var shakes = 0
+        /// The screen locked or asleep, as the service sees it.
+        var away = false
         var timers: [(seconds: TimeInterval, work: @MainActor () -> Void)] = []
         var service: NudgeService!
         let t0 = Date().addingTimeInterval(10)
 
-        init(identity: LocalIdentity) {
+        init(identity: LocalIdentity, features: Set<String> = []) {
             service = NudgeService(network: PeerNetwork(identity: identity, displayName: "B", advertise: false),
-                                   present: { [unowned self] in asked.append(($0, $1, $2, $3, $4)); return answer }, peersChanged: {},
+                                   present: { [unowned self] in asked.append($0); return (answer, asked.count) }, peersChanged: {},
                                    shakeWindow: { [unowned self] in shakes += 1; return canShake },
+                                   cubiFeatures: features,
+                                   screenAway: { [unowned self] in away },
                                    after: { [unowned self] in timers.append(($0, $1)) })
         }
 

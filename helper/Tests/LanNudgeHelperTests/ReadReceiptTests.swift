@@ -8,7 +8,7 @@ import Testing
 // Over loopback with real keychain identities, as NudgeServiceTests: two throwaway identities in the
 // login keychain, deleted before and after, under labels of their own. Inputs: the effect names and
 // limits from the code (Effect, CubiChannel.messageLimit, NudgeService.faceTooOld), the app's
-// SentLog capacity, Cubi 0.3.0's feature name `face`, and made-up text.
+// SentLog capacity, Cubi 0.3.0's feature names `face` and `sticky`, and made-up text.
 
 @MainActor
 @Suite(.serialized)
@@ -65,12 +65,12 @@ struct ReadReceiptTests {
 
         // B takes whatever comes; A, the sender, hears its read receipts.
         let receiverNetwork = PeerNetwork(identity: b, displayName: "B", advertise: false)
-        let receiver = NudgeService(network: receiverNetwork, present: { _, _, _, _, _ in .shown }, peersChanged: {}, shakeWindow: { false })
+        let receiver = NudgeService(network: receiverNetwork, present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false })
         defer { withExtendedLifetime(receiver) {} }
         receiverNetwork.startListener()
         let senderNetwork = PeerNetwork(identity: a, displayName: "A", advertise: false)
         var reads: [String] = []
-        let sender = NudgeService(network: senderNetwork, present: { _, _, _, _, _ in .shown }, peersChanged: {}, shakeWindow: { false },
+        let sender = NudgeService(network: senderNetwork, present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false },
                                   readReceived: { reads.append($0) })
         senderNetwork.startListener()
         let toB = try await endpoint(receiverNetwork), toA = try await endpoint(senderNetwork)
@@ -105,6 +105,54 @@ struct ReadReceiptTests {
         #expect(sender.receive(from: b.fingerprint, .read(id: lost)) == .invalid)
     }
 
+    // 75c, 點確認才消失: B shows A's nudge (it has a message) waiting for 確認, and only Cubi's
+    // `confirmed` for that `present` has B send the read receipt, which A shows as "B"; with
+    // 點確認時通知對方已讀 off (the app's sendReadReceipts), nothing is sent.
+    @Test(arguments: [true, false])
+    func confirmingAStickyOneTellsItsSenderUnlessTurnedOff(receipts: Bool) async throws {
+        defer { Self.labels.forEach(Self.deleteIdentity) }
+        Self.labels.forEach(Self.deleteIdentity)
+        let a = try LocalIdentity.loadOrCreate(label: Self.labels[0])
+        let b = try LocalIdentity.loadOrCreate(label: Self.labels[1])
+
+        let receiverNetwork = PeerNetwork(identity: b, displayName: "B", advertise: false)
+        var shown: [CubiChannel.Ask] = []
+        let receiver = NudgeService(network: receiverNetwork, present: { shown.append($0); return (.shown, shown.count) }, peersChanged: {},
+                                    shakeWindow: { false }, cubiFeatures: ["face", "sticky"],
+                                    // Not this Mac's own screen: locked or asleep, B would queue it (the rule under test elsewhere).
+                                    screenAway: { false })
+        defer { withExtendedLifetime(receiver) {} }
+        receiver.setSticky(true)
+        receiver.setReadReceipts(receipts)
+        receiverNetwork.startListener()
+        let senderNetwork = PeerNetwork(identity: a, displayName: "A", advertise: false)
+        var reads: [String] = []
+        let sender = NudgeService(network: senderNetwork, present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false },
+                                  readReceived: { reads.append($0) })
+        defer { withExtendedLifetime(sender) {} }
+        senderNetwork.startListener()
+        let toB = try await endpoint(receiverNetwork), toA = try await endpoint(senderNetwork)
+        sender.setPeers([Peer(id: "LANNudge-B", name: "B", hint: Fingerprint.hint(b.fingerprint), candidates: [toB])])
+        receiver.setPeers([Peer(id: "LANNudge-A", name: "A", hint: Fingerprint.hint(a.fingerprint), candidates: [toA])])
+
+        #expect(await sender.send(peerID: "LANNudge-B", effect: "knock", message: "開會").ok)
+        try #require(shown.count == 1)
+        #expect(shown[0].sticky)
+        // Nothing before 確認, nor for another present's id.
+        receiver.confirmed(2)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(reads.isEmpty)
+        receiver.confirmed(1)
+        if receipts {
+            for _ in 0..<100 where reads.isEmpty { try await Task.sleep(for: .milliseconds(30)) }
+            #expect(reads == ["B"])
+        } else {
+            // Longer than it took when on (loopback, well under a second).
+            try await Task.sleep(for: .seconds(1))
+            #expect(reads.isEmpty)
+        }
+    }
+
     @Test func aFaceToACopyThatDoesNotKnowItSaysSo() async throws {
         defer { Self.labels.forEach(Self.deleteIdentity) }
         Self.labels.forEach(Self.deleteIdentity)
@@ -115,7 +163,7 @@ struct ReadReceiptTests {
         receiverNetwork.onRequest = { _, _ in .invalid }
         receiverNetwork.startListener()
         let sender = NudgeService(network: PeerNetwork(identity: a, displayName: "A", advertise: false),
-                                  present: { _, _, _, _, _ in .shown }, peersChanged: {}, shakeWindow: { false })
+                                  present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false })
         sender.setPeers([Peer(id: "LANNudge-B", name: "B", hint: Fingerprint.hint(b.fingerprint), candidates: [try await endpoint(receiverNetwork)])])
         let result = await sender.send(peerID: "LANNudge-B", effect: "face")
         #expect(!result.ok && result.out["result"] as? String == NudgeService.faceTooOld)

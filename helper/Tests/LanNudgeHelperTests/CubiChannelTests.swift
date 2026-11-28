@@ -60,12 +60,15 @@ private final class Sink: @unchecked Sendable {
     }
     // The app's NudgeMessage keeps U+2028 and U+200E; Cubi refuses them, so they go here.
     let seconds = NudgeService.displaySeconds(message: "開會")
-    #expect(channel.present(effect: "knock", from: "\u{202E}alpha", message: "開\u{2028}會\u{200E}", seconds: seconds, windowShaken: false) == .shown)
+    let first = channel.present(.init(effect: "knock", from: "\u{202E}alpha", message: "開\u{2028}會\u{200E}", seconds: seconds, windowShaken: false))
     let sent = sink.lines.last
+    #expect(first.answer == .shown && first.id == sent?["id"] as? Int)
     #expect(sent?["type"] as? String == "present" && sent?["from"] as? String == "alpha" && sent?["effect"] as? String == "knock")
     #expect(sent?["message"] as? String == "開會")
     // How long is the helper's to say (F-P2a-2).
     #expect(sent?["seconds"] as? Double == seconds)
+    // Neither 超～醒目 nor 點確認才消失 asked: no key for them at all.
+    #expect(sent?["emphasis"] == nil && sent?["sticky"] == nil)
 
     // Cubi's two reasons (ServiceProtocol.presentFailures): busy, to try again; unavailable.
     for (reason, answer) in [("busy", CubiChannel.Presented.busy), ("unavailable", .unavailable)] {
@@ -73,14 +76,17 @@ private final class Sink: @unchecked Sendable {
             let id = sink.lines.last?["id"] as? Int ?? -1
             _ = channel.take(Data(#"{"id":\#(id),"ok":false,"reason":"\#(reason)","type":"presented"}"#.utf8))
         }
-        #expect(channel.present(effect: "zap", from: "alpha", seconds: NudgeService.overlaySeconds, windowShaken: false) == answer)
+        #expect(channel.present(.init(effect: "zap", from: "alpha", seconds: NudgeService.overlaySeconds, windowShaken: false,
+                                      loud: true, sticky: true)).answer == answer)
+        // Cubi's own words for them (ServiceProtocol: emphasis "loud", sticky a Bool).
+        #expect(sink.lines.last?["emphasis"] as? String == "loud" && sink.lines.last?["sticky"] as? Bool == true)
     }
     // No message, or nothing visible in it: no key at all.
     #expect(sink.lines.last?["message"] == nil)
 
     // No answer: taken as unavailable, after the wait and not much more.
     let began = Date()
-    #expect(channel.present(effect: "shake", from: "alpha", seconds: NudgeService.overlaySeconds, windowShaken: false) == .unavailable)
+    #expect(channel.present(.init(effect: "shake", from: "alpha", seconds: NudgeService.overlaySeconds, windowShaken: false)).answer == .unavailable)
     let waited = Date().timeIntervalSince(began)
     #expect(waited >= CubiChannel.presentWait - 0.05 && waited < CubiChannel.presentWait + 1)
 }
@@ -88,8 +94,11 @@ private final class Sink: @unchecked Sendable {
 @Test func cubisLinesAreReadAndAnythingElseIgnored() {
     let channel = CubiChannel(output: { _ in })
     #expect(channel.take(Data(#"{"action":"send","args":{"effect":"zap","peer":"LANNudge-0"},"id":4,"type":"call"}"#.utf8))
-            == CubiChannel.Call(id: 4, action: "send", args: ["effect": "zap", "peer": "LANNudge-0"]))
+            == .call(CubiChannel.Call(id: 4, action: "send", args: ["effect": "zap", "peer": "LANNudge-0"])))
     #expect(channel.take(Data(#"{"action":"send","id":true,"type":"call"}"#.utf8)) == nil)
+    // Cubi's `confirmed` (ServiceProtocol+Outgoing: {"id":n,"type":"confirmed"}); an id that is no number is not one.
+    #expect(channel.take(Data(#"{"id":7,"type":"confirmed"}"#.utf8)) == .confirmed(7))
+    #expect(channel.take(Data(#"{"id":"7","type":"confirmed"}"#.utf8)) == nil)
     #expect(channel.take(Data(#"{"protocol":1,"type":"hello"}"#.utf8)) == nil)
     // An answer nobody waits for changes nothing.
     #expect(channel.take(Data(#"{"id":99,"ok":true,"type":"presented"}"#.utf8)) == nil)

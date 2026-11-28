@@ -25,6 +25,25 @@ final class CubiChannel: @unchecked Sendable {
         let args: [String: String]
     }
 
+    /// One `present`, as the helper asks for it. `loud`: Cubi's `emphasis: loud`; `sticky`: it waits for
+    /// 確認, and Cubi says `confirmed` with the same id.
+    struct Ask: Equatable {
+        var effect: String
+        var from: String
+        var message: String? = nil
+        var seconds: TimeInterval
+        var windowShaken: Bool
+        var loud = false
+        var sticky = false
+    }
+
+    /// What comes in on stdin besides `presented` answers.
+    enum Incoming: Equatable {
+        case call(Call)
+        /// 確認 pressed on the sticky one this `present` id asked for.
+        case confirmed(Int)
+    }
+
     private let lock = NSLock()
     private let output: (Data) -> Void
     private var nextPresent = 0
@@ -60,29 +79,32 @@ final class CubiChannel: @unchecked Sendable {
         emit(["type": "reply", "id": id, "ok": ok, "out": out])
     }
 
-    /// Asks Cubi to draw the overlay for `seconds` and waits up to `presentWait` for its answer.
-    /// Blocks the caller: LAN Nudge's PeerNetwork answers a request synchronously, so the answer
-    /// must be known before returning. Nothing else of the helper's runs meanwhile but the stdin reader.
-    func present(effect: String, from: String, message: String? = nil, seconds: TimeInterval, windowShaken: Bool) -> Presented {
+    /// Asks Cubi to draw the overlay for `seconds` and waits up to `presentWait` for its answer; the
+    /// id is the one a `confirmed` will carry. Blocks the caller: LAN Nudge's PeerNetwork answers a
+    /// request synchronously, so the answer must be known before returning. Nothing else of the
+    /// helper's runs meanwhile but the stdin reader.
+    func present(_ ask: Ask) -> (answer: Presented, id: Int) {
         let semaphore = DispatchSemaphore(value: 0), box = Box()
         lock.lock()
         nextPresent += 1
         let id = nextPresent
         waiting[id] = (semaphore, box)
         lock.unlock()
-        var event: [String: Any] = ["type": "present", "id": id, "effect": effect,
-                                    "from": Self.plain(from, limit: Self.nameLimit, fallback: "未知裝置"), "windowShaken": windowShaken,
+        var event: [String: Any] = ["type": "present", "id": id, "effect": ask.effect,
+                                    "from": Self.plain(ask.from, limit: Self.nameLimit, fallback: "未知裝置"), "windowShaken": ask.windowShaken,
                                     // The helper decides how long; it times what follows by the same number.
-                                    "seconds": seconds]
+                                    "seconds": ask.seconds]
         // The app's own cleaning leaves line separators and direction marks that Cubi refuses.
-        if let message, case let text = Self.plain(message, limit: Self.messageLimit, fallback: ""), !text.isEmpty {
+        if let message = ask.message, case let text = Self.plain(message, limit: Self.messageLimit, fallback: ""), !text.isEmpty {
             event["message"] = text
         }
+        if ask.loud { event["emphasis"] = "loud" }
+        if ask.sticky { event["sticky"] = true }
         emit(event)
         _ = semaphore.wait(timeout: .now() + Self.presentWait)
         lock.lock(); defer { lock.unlock() }
         waiting[id] = nil
-        return box.answer ?? .unavailable
+        return (box.answer ?? .unavailable, id)
     }
 
     private func emit(_ object: [String: Any]) {
@@ -94,8 +116,9 @@ final class CubiChannel: @unchecked Sendable {
 
     // MARK: - In
 
-    /// One stdin line: a `presented` wakes its waiter; a `call` is returned for the caller to run.
-    func take(_ line: Data) -> Call? {
+    /// One stdin line: a `presented` wakes its waiter; a `call` or a `confirmed` is returned for the
+    /// caller to act on.
+    func take(_ line: Data) -> Incoming? {
         guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               let type = object["type"] as? String, let id = Self.int(object["id"]) else { return nil }
         switch type {
@@ -108,7 +131,9 @@ final class CubiChannel: @unchecked Sendable {
         case "call":
             guard let action = object["action"] as? String else { return nil }
             let args = (object["args"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
-            return Call(id: id, action: action, args: args)
+            return .call(Call(id: id, action: action, args: args))
+        case "confirmed":
+            return .confirmed(id)
         default:
             return nil
         }
