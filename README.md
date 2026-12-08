@@ -1,12 +1,10 @@
-# LAN Nudge 的 Cubi 套件（開發中）
+# LAN Nudge 的 Cubi 套件
 
 給有裝 [Cubi](https://github.com/jc33654/cubi) 的人用的 [LAN Nudge](https://github.com/charliemail/lan-nudge)：互戳、浮層與音效改由 Cubi 呈現，區網收送沿用 LAN Nudge 原版的程式。沒有 Cubi 的人繼續用 LAN Nudge App，兩者用同一個協定（`_lannudge._tcp`，`Wire.version` 1）互通。這個套件不是 LAN Nudge 作者發佈的。
 
-**狀態：實驗中。** 需要 Cubi 0.3.0 以上（還沒發佈）。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱與接收設定（暫停接收、超～醒目、點確認才消失、點確認時通知對方已讀）、戳附近的人（可附一句話）。跟 LAN Nudge v0.5.1 互通：做鬼臉收得到也送得出；開了「點確認才消失」，附訊息的提醒要按「確認」才收起來，按了就回已讀給對方（「點確認時通知對方已讀」預設開，可以關）；對方回的已讀也會顯示出來。
+**狀態：實驗中。** 需要 Cubi 0.3.0 以上，用的是 Cubi 的背景服務（Cubi 也標為實驗中、預設關）。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱與接收設定（暫停接收、超～醒目、點確認才消失、點確認時通知對方已讀）、戳附近的人（可附一句話）。跟 LAN Nudge v0.5.1 互通：做鬼臉收得到也送得出；開了「點確認才消失」，附訊息的提醒要按「確認」才收起來，按了就回已讀給對方（「點確認時通知對方已讀」預設開，可以關）；對方回的已讀也會顯示出來。
 
 ## 安裝
-
-第一個 Release 發佈之後可用：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jc33654/cubi-lan-nudge/main/scripts/install.sh | bash
