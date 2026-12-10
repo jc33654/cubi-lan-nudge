@@ -107,3 +107,34 @@ enum StoreChoice {
                                 readReceipts: values[DefaultsNameStore.readReceiptsKey] as? Bool ?? true), true)
     }
 }
+
+/// 記住的人 (the app's knownPeers, 0.6.0): colleagues met over Bonjour, a VPN scan or a hello, so
+/// they can still be reached where Bonjour can't see them. Their names and addresses stay on this Mac.
+protocol KnownPeerStore: AnyObject {
+    /// What was kept; empty when nothing was. Throws when something was kept but cannot be read.
+    func load() throws -> KnownPeers
+    func save(_ known: KnownPeers) throws
+}
+
+/// In the helper's own defaults (`.standard`, cc.dotdot.cubi-lan-nudge, as its name), under the app's
+/// key and in the app's JSON, apart from the app's own domain. Tests pass a suite of their own.
+final class DefaultsKnownPeerStore: KnownPeerStore {
+    static let key = "knownPeers"
+    let defaults: UserDefaults
+    init(_ defaults: UserDefaults = .standard) { self.defaults = defaults }
+    func load() throws -> KnownPeers {
+        guard let data = defaults.data(forKey: Self.key) else { return KnownPeers() }
+        return try JSONDecoder().decode(KnownPeers.self, from: data)
+    }
+    func save(_ known: KnownPeers) throws {
+        defaults.set(try JSONEncoder().encode(known), forKey: Self.key)
+    }
+}
+
+/// For a dry run and tests: kept in memory only, nothing written.
+final class MemoryKnownPeerStore: KnownPeerStore {
+    private(set) var known: KnownPeers
+    init(_ known: KnownPeers = KnownPeers()) { self.known = known }
+    func load() throws -> KnownPeers { known }
+    func save(_ known: KnownPeers) throws { self.known = known }
+}

@@ -38,7 +38,7 @@ struct NudgeServiceTests {
         let receiver = NudgeService(network: receiverNetwork, present: { asked.append(($0.effect, $0.from, $0.message)); return (.shown, asked.count) }, peersChanged: {},
                                     shakeWindow: { false })
         defer { withExtendedLifetime(receiver) {} }
-        receiverNetwork.startListener()
+        receiverNetwork.startListener(port: nil)
         var port: UInt16?
         for _ in 0..<50 where port == nil {
             try await Task.sleep(for: .milliseconds(20))

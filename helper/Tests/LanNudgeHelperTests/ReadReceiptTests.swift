@@ -67,12 +67,12 @@ struct ReadReceiptTests {
         let receiverNetwork = PeerNetwork(identity: b, displayName: "B", advertise: false)
         let receiver = NudgeService(network: receiverNetwork, present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false })
         defer { withExtendedLifetime(receiver) {} }
-        receiverNetwork.startListener()
+        receiverNetwork.startListener(port: nil)
         let senderNetwork = PeerNetwork(identity: a, displayName: "A", advertise: false)
         var reads: [String] = []
         let sender = NudgeService(network: senderNetwork, present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false },
                                   readReceived: { reads.append($0) })
-        senderNetwork.startListener()
+        senderNetwork.startListener(port: nil)
         let toB = try await endpoint(receiverNetwork), toA = try await endpoint(senderNetwork)
         sender.setPeers([Peer(id: "LANNudge-B", name: "B", hint: Fingerprint.hint(b.fingerprint), candidates: [toB])])
 
@@ -124,13 +124,13 @@ struct ReadReceiptTests {
         defer { withExtendedLifetime(receiver) {} }
         receiver.setSticky(true)
         receiver.setReadReceipts(receipts)
-        receiverNetwork.startListener()
+        receiverNetwork.startListener(port: nil)
         let senderNetwork = PeerNetwork(identity: a, displayName: "A", advertise: false)
         var reads: [String] = []
         let sender = NudgeService(network: senderNetwork, present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false },
                                   readReceived: { reads.append($0) })
         defer { withExtendedLifetime(sender) {} }
-        senderNetwork.startListener()
+        senderNetwork.startListener(port: nil)
         let toB = try await endpoint(receiverNetwork), toA = try await endpoint(senderNetwork)
         sender.setPeers([Peer(id: "LANNudge-B", name: "B", hint: Fingerprint.hint(b.fingerprint), candidates: [toB])])
         receiver.setPeers([Peer(id: "LANNudge-A", name: "A", hint: Fingerprint.hint(a.fingerprint), candidates: [toA])])
@@ -160,8 +160,8 @@ struct ReadReceiptTests {
         let b = try LocalIdentity.loadOrCreate(label: Self.labels[1])
         // B answers as a copy before 0.5.0 answers a funny face: invalid.
         let receiverNetwork = PeerNetwork(identity: b, displayName: "B", advertise: false)
-        receiverNetwork.onRequest = { _, _ in .invalid }
-        receiverNetwork.startListener()
+        receiverNetwork.onRequest = { _, _, _ in .invalid }
+        receiverNetwork.startListener(port: nil)
         let sender = NudgeService(network: PeerNetwork(identity: a, displayName: "A", advertise: false),
                                   present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false })
         sender.setPeers([Peer(id: "LANNudge-B", name: "B", hint: Fingerprint.hint(b.fingerprint), candidates: [try await endpoint(receiverNetwork)])])

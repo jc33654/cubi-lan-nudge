@@ -25,6 +25,8 @@ final class HelperApp {
 
     private let channel: CubiChannel
     private let store: NameStore
+    /// 記住的人: the helper's own defaults when real, memory in a dry run and tests.
+    private let known: KnownPeerStore
     private let makeNetwork: (String) throws -> PeerNetwork
     private let runNetwork: (PeerNetwork) -> Void
     private let dryRun: Bool
@@ -42,11 +44,12 @@ final class HelperApp {
     /// `makeNetwork`: the identity and PeerNetwork for a name; started only once a name is set, by
     /// `runNetwork` (a test that must not browse the real network passes its own).
     /// `accessibility` has no default so that no test can reach the system's by leaving it out.
-    init(channel: CubiChannel, store: NameStore, dryRun: Bool = false, accessibility permission: AccessibilityPermission,
-         cubiFeatures: Set<String> = [], runNetwork: @escaping (PeerNetwork) -> Void = { $0.start() },
+    init(channel: CubiChannel, store: NameStore, known: KnownPeerStore = MemoryKnownPeerStore(), dryRun: Bool = false,
+         accessibility permission: AccessibilityPermission, cubiFeatures: Set<String> = [], runNetwork: @escaping (PeerNetwork) -> Void = { $0.start() },
          makeNetwork: @escaping (String) throws -> PeerNetwork) {
         self.channel = channel
         self.store = store
+        self.known = known
         self.dryRun = dryRun
         self.permission = permission
         self.cubiFeatures = cubiFeatures
@@ -94,7 +97,7 @@ final class HelperApp {
                                        peersChanged: { [weak self] in self?.stateChanged() },
                                        shakeWindow: permission.shake, cubiFeatures: cubiFeatures,
                                        readReceived: { [weak self] in self?.read(by: $0) },
-                                       log: { [channel] in channel.log($0) })
+                                       log: { [channel] in channel.log($0) }, known: known)
             service.setMuted(store.muted)
             service.setLoud(store.loud)
             service.setSticky(store.sticky)
@@ -105,6 +108,7 @@ final class HelperApp {
                 self?.setProblem(problem)
             }
             runNetwork(network)
+            service.startRemembering()
             channel.log("lan-nudge helper ready")
         } catch {
             channel.log("鑰匙圈：\(error.localizedDescription)")
@@ -138,14 +142,17 @@ final class HelperApp {
 
     /// What Cubi keeps for the panel: whether a name is needed, the name, the 接收設定, what is wrong
     /// if anything, and the peers, kept under Cubi's line limit by leaving peers off the end.
+    /// Also 掃描 VPN: whether one runs, and the last one's result (text only, no addresses).
     static func stateData(name: String?, peers: [Peer], problem: String? = nil, muted: Bool = false, loud: Bool = false,
-                          sticky: Bool = false, receipts: Bool = true, accessibility: Bool = true, lastRead: String? = nil) -> [String: Any] {
+                          sticky: Bool = false, receipts: Bool = true, accessibility: Bool = true, lastRead: String? = nil,
+                          scanning: Bool = false, scanResult: String? = nil) -> [String: Any] {
         var list = NudgeService.list(peers)
         var data: [String: Any] = ["needsName": name == nil, "muted": muted, "loud": loud, "sticky": sticky, "receipts": receipts,
-                                   "accessibility": accessibility, "peers": list]
+                                   "accessibility": accessibility, "peers": list, "scanning": scanning]
         if let name { data["name"] = name }
         if let problem { data["problem"] = problem }
         if let lastRead { data["lastRead"] = lastRead }
+        if let scanResult { data["scanResult"] = scanResult }
         while CubiChannel.stateSize(data) > CubiChannel.lineLimit, !list.isEmpty {
             list.removeLast()
             data["peers"] = list
@@ -153,9 +160,16 @@ final class HelperApp {
         return data
     }
 
+    /// One problem for the panel: the network's or keychain's own first, so a refused probe never hides
+    /// a listener that failed; local network privacy refusing a probe's hello only when there is none.
+    static func shownProblem(_ problem: String?, localNetworkDenied: Bool) -> String? {
+        problem ?? (localNetworkDenied ? NudgeService.localNetworkText : nil)
+    }
+
     private var currentState: [String: Any] {
-        Self.stateData(name: store.name, peers: service?.peers ?? [], problem: problem, muted: store.muted, loud: store.loud,
-                       sticky: store.sticky, receipts: store.readReceipts, accessibility: accessibility, lastRead: lastRead)
+        Self.stateData(name: store.name, peers: service?.peers ?? [], problem: Self.shownProblem(problem, localNetworkDenied: service?.localNetworkDenied ?? false), muted: store.muted, loud: store.loud,
+                       sticky: store.sticky, receipts: store.readReceipts, accessibility: accessibility, lastRead: lastRead,
+                       scanning: service?.scanning ?? false, scanResult: service?.scanResult)
     }
 
     func stateChanged() {
@@ -232,6 +246,13 @@ final class HelperApp {
             guard !dryRun else { return (false, ["error": "預覽：不要求權限"]) }
             permission.request()
             return (true, ["accessibility": permission.isTrusted()])
+        case "scan-vpn":
+            // The app's 掃描 VPN: answered at once (a /24 takes up to about 16 s, Cubi waits 10), the
+            // result in the state.
+            guard !dryRun else { return (false, ["error": "預覽：不掃描"]) }
+            guard let service else { return (false, ["error": "請先設定名稱"]) }
+            guard service.scanVPN() != nil else { return (false, ["error": "正在掃描"]) }
+            return (true, ["result": "掃描中…"])
         case "send":
             guard !dryRun else { return (false, ["error": "預覽：不送出"]) }
             guard let service else { return (false, ["error": "請先設定名稱"]) }

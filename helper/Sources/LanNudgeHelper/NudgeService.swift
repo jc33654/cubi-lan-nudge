@@ -43,7 +43,7 @@ final class NudgeService {
     /// The app's WindowShaker on the front window, unless Reduce Motion is on, as the app's overlay
     /// does; true when it started shaking. Tests put their own in.
     private let shakeWindow: () -> Bool
-    private let peersChanged: () -> Void
+    let peersChanged: () -> Void
     /// Runs the closure after the delay; tests run it at will.
     private let after: (TimeInterval, @escaping @MainActor () -> Void) -> Void
     private var gate = ReceiveGate()
@@ -56,7 +56,7 @@ final class NudgeService {
     private let readReceived: (String) -> Void
     /// The screen locked or the main display asleep; tests put their own in.
     private let screenAway: () -> Bool
-    private let log: (String) -> Void
+    let log: (String) -> Void
     /// One of ours on screen; cleared by its timer, which then shows the next (the app's flag), or,
     /// a sticky one, by its `confirmed`.
     private var showing = false
@@ -75,7 +75,25 @@ final class NudgeService {
     private(set) var loud = false
     private(set) var sticky = false
     private(set) var readReceipts = true
+    /// What the panel lists: Bonjour's, and remembered ones that answered while Bonjour can't see them.
     private(set) var peers: [Peer] = []
+
+    // 記住的人 and 掃描 VPN (NudgeService+Known.swift), the app's since 0.6.0.
+    let knownStore: KnownPeerStore
+    var known = KnownPeers()
+    var bonjourPeers: [Peer] = []
+    /// Remembered peers that answered a hello, by hint; listed while Bonjour can't see them.
+    var remembered: [String: Peer] = [:]
+    var probing: Set<String> = []
+    /// PeerNetwork's hello and scanVPN; tests put their own in.
+    let hello: @MainActor (Peer) async -> SendOutcome?
+    let scan: @MainActor () async -> [(fingerprint: String, name: String, host: String)]?
+    /// A probe's hello was refused by local network privacy (Self.localNetworkText).
+    var localNetworkDenied = false
+    var scanning = false
+    /// The last scan's result, kept for the panel.
+    var scanResult: String?
+    var lastProbeSummary: String?
 
     init(network: PeerNetwork, present: @escaping (CubiChannel.Ask) -> (answer: CubiChannel.Presented, id: Int),
          peersChanged: @escaping () -> Void,
@@ -84,6 +102,9 @@ final class NudgeService {
          readReceived: @escaping (String) -> Void = { _ in },
          screenAway: @escaping () -> Bool = NudgeService.isScreenAway,
          log: @escaping (String) -> Void = { _ in },
+         known: KnownPeerStore = MemoryKnownPeerStore(),
+         hello: (@MainActor (Peer) async -> SendOutcome?)? = nil,
+         scan: (@MainActor () async -> [(fingerprint: String, name: String, host: String)]?)? = nil,
          after: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> Void = NudgeService.sleepThen) {
         self.network = network
         self.present = present
@@ -93,13 +114,42 @@ final class NudgeService {
         self.readReceived = readReceived
         self.screenAway = screenAway
         self.log = log
+        self.knownStore = known
+        self.hello = hello ?? { [network] in await network.hello($0) }
+        self.scan = scan ?? { [network] in await network.scanVPN() }
         self.after = after
-        network.onRequest = { [weak self] in self?.receive(from: $0, $1) }
+        do {
+            self.known = try known.load()
+        } catch {
+            log("記住的人讀不出來，從空的開始：\(error.localizedDescription)")
+        }
+        network.onRequest = { [weak self] in self?.receive(from: $0, host: $1, $2) }
         network.onPeersChanged = { [weak self] in self?.setPeers($0) }
+        // Addresses need a moment to settle after a VPN connects (the app's).
+        network.onNetworkChanged = { [weak self] in
+            self?.after(Self.settleAfterNetworkChange) { [weak self] in
+                guard let self else { return }
+                Task { await self.probeRemembered() }
+            }
+        }
     }
 
-    func setPeers(_ list: [Peer]) {
-        peers = list.sorted { $0.name < $1.name }
+    /// What Bonjour sees (the app's bonjourChanged): remembered, and in place of a remembered entry for
+    /// the same peer; someone who just left the Wi-Fi may still be on the VPN, so they are greeted.
+    func setPeers(_ found: [Peer]) {
+        let lost = Set(bonjourPeers.map(\.hint)).subtracting(found.map(\.hint))
+        bonjourPeers = found
+        found.forEach { known.met($0, now: .now) }
+        saveKnown()
+        found.forEach { remembered[$0.hint] = nil }
+        if !found.isEmpty { setLocalNetworkDenied(false) }
+        updatePeers()
+        if !lost.isEmpty { Task { await probeRemembered() } }
+    }
+
+    func updatePeers() {
+        let visible = Set(bonjourPeers.map(\.hint))
+        peers = (bonjourPeers + remembered.values.filter { !visible.contains($0.hint) }).sorted { $0.name < $1.name }
         peersChanged()
     }
 
@@ -156,12 +206,15 @@ final class NudgeService {
 
     // MARK: - Receiving
 
-    func receive(from sender: String, _ check: RequestCheck, now: Date = .now) -> AckStatus? {
+    /// `host`: the address the request came from (the connection's own), for a hello.
+    func receive(from sender: String, host: String? = nil, _ check: RequestCheck, now: Date = .now) -> AckStatus? {
         switch check {
         case .unreadable:
             return nil
         case .invalid:
             return .invalid
+        case .hello(_, let port, let name):
+            return heardHello(from: sender, host: host, port: port, name: name, now: now)
         case .read(let id):
             // Only from the device ours went to, and only once (the app's AppModel).
             guard let name = sent.claim(id, from: sender) else { return .invalid }
@@ -169,7 +222,9 @@ final class NudgeService {
             return .displayed
         case .valid(let id, let effect, let message, let acceptsQueued):
             // The name comes from the sender's own Bonjour record and can be spoofed, as in the app.
+            // Not listed but remembered (the app's 0.6.0): the name it last gave.
             let name = peers.first { sender.hasPrefix($0.hint) }.flatMap { Self.labels(for: peers)[$0.id] }
+                ?? known.entries[Fingerprint.hint(sender)].map { CubiChannel.plain($0.name, limit: CubiChannel.nameLimit, fallback: "未知裝置") }
                 ?? "未知裝置（\(CubiChannel.plain(String(sender.prefix(4)), limit: 4, fallback: "?"))）"
             let item = Pending(effect: effect, from: name, message: message, request: id, sender: sender)
             let refused = refusedAt.map { now.timeIntervalSince($0) < Self.overlaySeconds } ?? false

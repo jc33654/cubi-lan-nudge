@@ -7,8 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-upstream_tag=v0.5.1
-upstream_commit=0004f4912002fc33af6a4e7b3f5e71245cab4641
+upstream_tag=v0.6.0
+upstream_commit=b5fb3fa4ab93c993c30bd3954f69fd544b4a8cd3
 
 [[ -e upstream/.git ]] || { echo "✘ upstream/ is not checked out: git submodule update --init"; exit 1; }
 recorded=$(git ls-files -s upstream | awk '$1 == "160000" { print $2 }')

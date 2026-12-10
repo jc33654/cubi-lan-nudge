@@ -2,7 +2,7 @@
 
 給有裝 [Cubi](https://github.com/jc33654/cubi) 的人用的 [LAN Nudge](https://github.com/charliemail/lan-nudge)：互戳、浮層與音效改由 Cubi 呈現，區網收送沿用 LAN Nudge 原版的程式。沒有 Cubi 的人繼續用 LAN Nudge App，兩者用同一個協定（`_lannudge._tcp`，`Wire.version` 1）互通。這個套件不是 LAN Nudge 作者發佈的。
 
-**狀態：實驗中。** 需要 Cubi 0.3.0 以上，用的是 Cubi 的背景服務（Cubi 也標為實驗中、預設關）。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱與接收設定（暫停接收、超～醒目、點確認才消失、點確認時通知對方已讀）、戳附近的人（可附一句話）。跟 LAN Nudge v0.5.1 互通：做鬼臉收得到也送得出；開了「點確認才消失」，附訊息的提醒要按「確認」才收起來，按了就回已讀給對方（「點確認時通知對方已讀」預設開，可以關）；對方回的已讀也會顯示出來。
+**狀態：實驗中。** 需要 Cubi 0.3.0 以上，用的是 Cubi 的背景服務（Cubi 也標為實驗中、預設關）。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱與接收設定（暫停接收、超～醒目、點確認才消失、點確認時通知對方已讀）、戳附近的人（可附一句話）；不同 Wi-Fi、同一個 VPN 的人也找得到（見「不同 Wi-Fi、同一個 VPN」）。跟 LAN Nudge v0.6.0 互通：做鬼臉收得到也送得出；開了「點確認才消失」，附訊息的提醒要按「確認」才收起來，按了就回已讀給對方（「點確認時通知對方已讀」預設開，可以關）；對方回的已讀也會顯示出來。
 
 ## 安裝
 
@@ -21,6 +21,29 @@ curl -fsSL https://raw.githubusercontent.com/jc33654/cubi-lan-nudge/main/scripts
 - 沒有經過 Apple 公證，所以 `install.sh` 拿掉隔離標記；信任來自上面的簽章檢查，不是 Gatekeeper。
 - 檢查完才換上：新的一份在暫存資料夾解開、檢查，再整個換掉 plugins 裡的舊資料夾；中途失敗時舊的不動。換下來的舊資料夾（連同你自己放進 `plugins/lan-nudge` 的檔案）移到系統暫存資料夾（`getconf DARWIN_USER_TEMP_DIR`）的 `lan-nudge-install.*/previous`，不要當成備份。
 
+## 不同 Wi-Fi、同一個 VPN
+
+Bonjour 的廣播不會穿過 VPN，所以不在同一個 Wi-Fi 的人原本互相看不到。套件照 LAN Nudge 0.6.0 的做法補上兩種方式，程式是原版的（`PeerNetwork` 的 `hello`、`scanVPN`、`KnownPeers`）：
+
+1. **記住見過的人（自動）**：在 Wi-Fi 上看到對方時，記下他的憑證指紋前 16 碼、名字和位址。之後 Bonjour 看不到他，就連記下的位址打招呼（`hello`）。時機：對方從 Wi-Fi 消失、網路有變化（開關 VPN、換 Wi-Fi、睡眠喚醒）後 3 秒，以及每 5 分鐘。有回應就在清單顯示「名字（VPN）」，照常可以戳、可以回已讀；沒回應就先從清單拿掉，下一輪再試。收到招呼的一方也會用這條連線的來源位址記下對方。
+2. **掃描 VPN（手動）**：面板「附近的人」右邊的按鈕。對這台 Mac 每個 VPN 介面（`utun`、`ppp`、`ipsec`）所在網段的其他位址，在 47123 連接埠各打一次招呼：每次同時 32 個、每個最多等 2 秒；網段比 /24 大時只掃自己所在的 /24，/31、/32 的點對點連線（例如 Tailscale）不掃。/24 最多約 16 秒，結果寫在面板（「上次掃描：…」）。只找得到 LAN Nudge 0.6.0 以上、而且拿到 47123 的裝置。**掃描會在短時間內連線整個網段，公司的資安監控可能視為掃描；在公司 VPN 使用前，請先徵得網管同意。**
+
+**原版 LAN Nudge 與套件版擇一使用。** 接收改用固定的 47123 連接埠，重開後記下的位址仍然有效。同一台 Mac 上兩個都開時，先開的拿到 47123，另一個改用隨機連接埠：別人掃不到它，記下的位址重開後也會失效。
+
+**安全（照原版的設計，沒有另外改）：**
+
+- 沒有配對、接受任何憑證：在同一個 VPN 網段裡，任何裝了 LAN Nudge 0.6.0 以上或這個套件的人，都掃得到你、戳得到你。不想被戳時用「暫停接收」。
+- 任何人附上名字打一次招呼，就會被記下，並以「名字（VPN）」出現在你的清單上；名字是對方自己說的，可以冒用。
+- 記住的人最多 50 筆，滿了淘汰最久沒見到的。有人大量偽造憑證打招呼，可以把真正的同事擠出名單（原版在 `PeerNetwork.swift` 的註解裡也寫了）。
+
+**記住的人存在哪裡、怎麼清掉。** 存在輔助程式自己的偏好設定（`cc.dotdot.cubi-lan-nudge` 的 `knownPeers`，格式跟原版相同，但跟原版 App 的設定分開、不互讀）：每人一筆指紋前 16 碼、名字、最多 4 個 IPv4 位址、連接埠與最後見到的時間。只留在這台 Mac：送給 Cubi 的 `state` 只有清單的 id 和名字，log 只寫台數。30 天沒見到自動刪除。要馬上清掉：先在 Cubi 設定的 LAN Nudge 卡片關掉背景服務（不然輔助程式會把記憶體裡的清單寫回去），再執行
+
+```bash
+defaults delete cc.dotdot.cubi-lan-nudge knownPeers
+```
+
+然後打開背景服務。
+
 ## 結構
 
 | 路徑 | 內容 |
@@ -28,7 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/jc33654/cubi-lan-nudge/main/scripts
 | `lan-nudge/` | 套件本身（`manifest.json`、面板 `index.html`），安裝時整個資料夾放進 Cubi 的 plugins 資料夾；`bin/` 由 `scripts/build.sh` 放進打包的版本，不進 git |
 | `helper/` | 輔助程式（SwiftPM）。Cubi 啟動它、從 stdin 送 `hello`，它從 stdout 回報事件 |
 | `helper/Sources/LanNudgeHelper/{Protocol,Identity,PeerNetwork,ReceiveGate,WindowShaker}.swift` | 指向 `upstream/LANNudge/` 原版檔的符號連結，不是複本 |
-| `upstream/` | LAN Nudge 的 git submodule，固定在 `scripts/check.sh` 寫的 tag（目前 v0.5.1） |
+| `upstream/` | LAN Nudge 的 git submodule，固定在 `scripts/check.sh` 寫的 tag（目前 v0.6.0） |
 | `scripts/check.sh` | 確認 `upstream/` 在固定的 tag，建置並測試輔助程式 |
 | `scripts/build.sh` | 建 release 版輔助程式、簽章、打包成 `dist/lan-nudge.zip` 與 `.sha256` |
 | `scripts/licenses.sh` | 產生跟著輔助程式發佈的 `Licenses.txt` |
@@ -98,14 +121,17 @@ zsh scripts/build.sh <簽章身分>
 - 預覽（Cubi 的 `--render-panel --with-service`，環境有 `CUBI_RENDER=1`）：讀已存的名稱與接收設定，但不寫回、不上網路、不碰鑰匙圈；`state` 的 `problem` 說明是預覽。測試要連讀都避開使用者的設定時，加環境變數 `LAN_NUDGE_DEFAULTS_SUITE=<另一個 defaults 名稱>`：只讀那一個 domain（`persistentDomain(forName:)`，不經輔助程式自己的設定），一樣不寫回；空字串或 `cc.dotdot.cubi-lan-nudge` 本身會讓它結束（exit 64）。沒有 `CUBI_RENDER=1` 時這個變數不起作用。
 - 做鬼臉（App 0.5.0）：Cubi 的 `features` 有 `face` 就請 Cubi 畫做鬼臉；沒有的 Cubi 改畫敲門，泡泡寫「做鬼臉」（有訊息時「做鬼臉：…」，跟 Cubi 一樣以字數算，最多 60 字）。送做鬼臉給 0.5.0 以前的 App，對方回 invalid，面板寫「對方的 LAN Nudge 版本太舊，收不到做鬼臉」。
 - 已讀（App 0.5.0）：對方開了「點確認才消失」並按確認時，會回一個已讀。只認我們送出、對方收下（已觸發或已排隊）的那一則，只認原本送去的那台、只認一次（App 的 `SentLog`，記最近 50 則）；認得的在島上顯示「X 已讀」，面板寫「最近：X 已讀」。暫停接收時照樣回對方收到，但不顯示。我們這邊開了「點確認才消失」（且「點確認時通知對方已讀」開著）時也會送出已讀（見上）。
-- 狀態：以 `state` 交給 Cubi，最多每秒一次、最後一次變化一定送出：`{"needsName","name","muted","loud","sticky","receipts","problem","lastRead","peers":[{"id","name"}]}`。`peers` 最多 50 台，id 超過 64 bytes 的不列；名稱拿掉控制字元、最多 40 字，同名時加上指紋的前 4 個十六進位字；整行超過 Cubi 的 16384 bytes 時從尾端少列幾台。
+- 狀態：以 `state` 交給 Cubi，最多每秒一次、最後一次變化一定送出：`{"needsName","name","muted","loud","sticky","receipts","problem","lastRead","scanning","scanResult","peers":[{"id","name"}]}`。`peers` 最多 50 台，id 超過 64 bytes 的不列；名稱拿掉控制字元、最多 40 字（記住的人是名字最多 35 字再接「（VPN）」，長名字也不會截掉後綴），同名時加上指紋的前 4 個十六進位字；整行超過 Cubi 的 16384 bytes 時從尾端少列幾台。
 - 送：Cubi 的 `call`，動作 `send`，參數 `peer`（清單裡的 id）、`effect`（`knock`、`zap`、`shake`、`face`）與選填的 `message`（照 App 清理、最多 60 字），回覆 `out.result` 是 App 的結果文字；「已觸發」與「已排隊」的 `ok` 是 true。還沒設定名稱時回錯誤。預覽（Cubi 的 `--render-panel --with-service`）時回「預覽：不送出」。
+- 接收用固定的 47123 連接埠（App 0.6.0 的 `Wire.preferredPort`；被占用時改用隨機連接埠）。
+- 打招呼（App 0.6.0 的 `hello`）：收到附名字的招呼，用連線的來源位址記下對方、回 displayed；沒附名字的陌生人回 invalid。記住的人沒回應時從清單拿掉；打招呼被系統的區域網路權限擋下（連線本身回報 `localNetworkDenied`）時，`problem` 寫「未允許區域網路存取…」，之後任何一次招呼有回應、或 Bonjour 看到人就清掉；監聽或瀏覽本身的錯誤優先顯示。
+- 掃描 VPN：`call` 動作 `scan-vpn`，馬上回「掃描中…」（Cubi 等回覆最多 10 秒，掃描最多約 16 秒），`state` 的 `scanning` 是 true；掃完 `scanResult` 是原版的結果文字（「VPN 上找到 N 台」「VPN 上沒有找到其他 LAN Nudge」「沒有連上 VPN，無法掃描」），留到下一次掃描。掃描中再按回「正在掃描」；預覽時回「預覽：不掃描」。
 - 震動晃視窗（App 的 WindowShaker，`helper/Sources/LanNudgeHelper/WindowShaker.swift` 是指向 App 原檔的符號連結）：收到震動、要請 Cubi 畫的時候，先晃前景 App 的焦點視窗 1.1 秒，再把有沒有晃到放進 `present` 的 `windowShaken`，晃到了 Cubi 就不自己晃。沒有「輔助使用」權限、沒有視窗、全螢幕視窗、開了減少動態效果、螢幕鎖定或主螢幕休眠時不晃（鎖定、休眠時 Cubi 也不畫，回 unavailable）。被限流、排隊、暫停接收的請求不會晃；每一則最多只試著晃一次，Cubi 忙碌而重試時改由 Cubi 自己晃。面板的「預覽 › 震動」不晃真實視窗（那時最前面的通常就是面板本身），只晃 Cubi。原版 WindowShaker 用到的 `NudgeView.shakeOffset` 由 `NudgeViewShim.swift` 照 App 的數字提供。
 - 輔助使用權限算在輔助程式自己頭上（Cubi 以 disclaim 啟動它）。`state` 的 `accessibility` 是目前有沒有權限，每 5 秒看一次、變了才送；`call` 動作 `request-accessibility` 跳系統詢問（只在使用者按面板的按鈕時；預覽時不跳）。
 - 狀態：`call` 動作 `status`，回覆 `out` 就是目前的 `state` 內容。面板打開時 Cubi 可能還沒收到第一個 `state`，就用它問。
 - 預覽：`call` 動作 `preview`，參數 `effect` 與選填的 `message`（照 App 清理，跟送出時一樣），只請 Cubi 在這台 Mac 上畫一次（名字是自己的），不送網路，照接收設定畫（超～醒目、點確認才消失都看得到；預覽按確認不會送已讀給任何人）；Cubi 回忙碌或無法顯示時，回覆 `ok` 是 false，`out.error` 說明原因，不排隊。
-- 面板（`lan-nudge/index.html`）：沒有名稱時只顯示「先取一個名字」；背景服務沒開時說明去哪裡打開；附近沒人時列出檢查事項；平常是名稱、改名、齒輪、狀態（暫停時是黃色「已暫停」），點齒輪在原地展開「接收設定」（暫停接收、超～醒目、點確認才消失，以及縮排在它底下的「點確認時通知對方已讀」：「點確認才消失」關著時變灰、不能按，勾選狀態保留）；「最近：X 已讀」在標題列下方；附近每個人一列，四個效果按鈕加「附訊息…」，結果顯示在那一列下方約 5 秒；底部四個預覽按鈕。Cubi 的面板只能是單一個 HTML 檔，所以這個檔超過 300 行也不拆。名稱與訊息的字數照「看到的字」算（40／60）。對方名稱、訊息與錯誤一律當純文字放進頁面。
-- 對方的名稱來自對方的 Bonjour 公告，可以被冒用，跟 App 一樣；送給 Cubi 前會拿掉控制字元、換行與文字方向字元，並限制長度。
+- 面板（`lan-nudge/index.html`）：沒有名稱時只顯示「先取一個名字」；背景服務沒開時說明去哪裡打開；附近沒人時列出檢查事項；平常是名稱、改名、齒輪、狀態（暫停時是黃色「已暫停」），點齒輪在原地展開「接收設定」（暫停接收、超～醒目、點確認才消失，以及縮排在它底下的「點確認時通知對方已讀」：「點確認才消失」關著時變灰、不能按，勾選狀態保留）；接收設定跟 Cubi 的設定頁一樣：名稱在左、開關在右、說明在 ⓘ 裡；「最近：X 已讀」在標題列下方；「附近的人」右上角是「掃描 VPN」，底下是提醒與上次的結果；每個人一列，名字右邊是「附訊息…」，下面一行是四個效果按鈕，結果顯示在那一列下方約 5 秒；最下面的「預覽」卡片同樣排法。Cubi 的面板只能是單一個 HTML 檔，所以這個檔超過 300 行也不拆。名稱與訊息的字數照「看到的字」算（40／60）。對方名稱、訊息與錯誤一律當純文字放進頁面。
+- 對方的名稱來自對方的 Bonjour 公告或招呼，可以被冒用，跟 App 一樣；送給 Cubi 前會拿掉控制字元、換行與文字方向字元，並限制長度。
 - stdin 關閉（Cubi 結束、套件關掉）時結束。
 - 套件要的執行檔是 `lan-nudge/bin/lan-nudge-helper`，由 `scripts/build.sh` 建好放進打包的版本；直接從 repo 的 `lan-nudge/` 跑 `cubi --validate-plugin` 會回報找不到執行檔。
 - 依賴跟 App 相同：swift-certificates 1.21.1、swift-crypto 5.1.2、swift-asn1 1.7.4，用 exact 版本釘住，`helper/Package.resolved` 記錄同樣的 revision，建置時不另外解析。

@@ -36,7 +36,9 @@ do {
     fail(error.why, code: 64)
 }
 let channel = CubiChannel()
-let app = HelperApp(channel: channel, store: chosen.store, dryRun: chosen.dryRun, accessibility: .system,
+// 記住的人 (names and addresses of colleagues): the helper's own defaults; in a dry run memory only.
+let known: KnownPeerStore = chosen.dryRun ? MemoryKnownPeerStore() : DefaultsKnownPeerStore()
+let app = HelperApp(channel: channel, store: chosen.store, known: known, dryRun: chosen.dryRun, accessibility: .system,
                     cubiFeatures: hello.map(CubiHello.features) ?? []) { name in
     PeerNetwork(identity: try LocalIdentity.loadOrCreate(label: identityLabel), displayName: name)
 }

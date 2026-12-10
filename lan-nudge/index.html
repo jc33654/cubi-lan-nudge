@@ -12,9 +12,17 @@
   .ln-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .ln-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
   .ln-list { max-height: 250px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 6px; }
-  .ln-row { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); min-width: 0; }
-  .ln-line { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
-  .ln-peer { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+  /* One gap between everything on the page: the section is the flex box, the cards' own margin off. */
+  #ready { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  #ready > .cubi-card { margin-bottom: 0; }
+  .ln-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; min-width: 0; }
+  .ln-card-head .cubi-section-title { margin: 0; }
+  .ln-row { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); min-width: 0; }
+  .ln-row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .ln-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .ln-peer { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  /* The four effects fit one line at the panel's 360 width; 附訊息… sits on the line above. */
+  .ln-effects { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
   .ln-msg { display: flex; gap: 6px; align-items: center; min-width: 0; }
   .ln-msg input { flex: 1; min-width: 0; }
   #naming .ln-msg { margin-top: 10px; }
@@ -27,13 +35,23 @@
   .ln-result.cubi-pill { display: block; white-space: normal; max-width: 100%; border-radius: 8px; }
   .ln-text { overflow-wrap: anywhere; }
   .ln-problem { display: block; margin: 0; padding: 8px 10px; border-radius: 8px; white-space: normal; overflow-wrap: anywhere; }
-  .ln-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   /* Three classes: the style kit's .cubi-btn.small sets 12px and would win a tie. */
   .cubi-btn.small.ln-gear { font-size: 17px; line-height: 1; }
-  #settings .ln-line { margin-top: 6px; }
-  .ln-hint { margin: 0 0 4px 30px; font-size: 12px; }
-  #settings .ln-sub { margin: 2px 0 0 30px; }
+  /* 接收設定 as Cubi's own settings: the name on the left, what it does in its ⓘ, a switch on the right. */
+  .ln-set { display: flex; align-items: center; gap: 6px; min-height: 32px; min-width: 0; }
+  .ln-set label { min-width: 0; overflow-wrap: anywhere; }
+  .ln-sub { padding-left: 18px; }
   .ln-sub.ln-off { opacity: 0.45; }
+  .ln-tip { font-size: 13px; }
+  input[type=checkbox][role=switch] { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 36px; height: 20px;
+    margin: 0; padding: 0; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--cubi-ink3) 45%, transparent);
+    cursor: pointer; transition: background .15s; }
+  input[type=checkbox][role=switch]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
+  input[type=checkbox][role=switch]:checked { background: var(--cubi-accent); }
+  input[type=checkbox][role=switch]:checked::after { transform: translateX(16px); }
+  input[type=checkbox][role=switch]:disabled { cursor: default; }
+  .ln-note { margin: 0 0 8px; }
 </style>
 </head>
 <body>
@@ -65,12 +83,12 @@
     </div>
     <div id="settings" class="cubi-card" hidden>
       <h2 class="cubi-section-title">接收設定</h2>
-      <label class="ln-line"><input id="muted" type="checkbox"> <span>暫停接收</span></label>
-      <label class="ln-line"><input id="loud" type="checkbox"> <span>超～醒目</span></label>
-      <p class="cubi-muted ln-text ln-hint">收到的提醒放大在螢幕中央。</p>
-      <label class="ln-line"><input id="sticky" type="checkbox"> <span>點確認才消失</span></label>
-      <p class="cubi-muted ln-text ln-hint">附訊息的提醒停在右下角，按「確認」才收起來。</p>
-      <label id="receipts-line" class="ln-line ln-sub"><input id="receipts" type="checkbox"> <span>點確認時通知對方已讀</span></label>
+      <div class="ln-set"><label for="muted">暫停接收</label><span class="cubi-spacer"></span><input id="muted" type="checkbox" role="switch"></div>
+      <div class="ln-set"><label for="loud">超～醒目</label><span class="cubi-tip ln-tip" title="收到的提醒放大在螢幕中央。">ⓘ</span>
+        <span class="cubi-spacer"></span><input id="loud" type="checkbox" role="switch"></div>
+      <div class="ln-set"><label for="sticky">點確認才消失</label><span class="cubi-tip ln-tip" title="附訊息的提醒停在右下角，按「確認」才收起來。">ⓘ</span>
+        <span class="cubi-spacer"></span><input id="sticky" type="checkbox" role="switch"></div>
+      <div id="receipts-line" class="ln-set ln-sub"><label for="receipts">點確認時通知對方已讀</label><span class="cubi-spacer"></span><input id="receipts" type="checkbox" role="switch"></div>
       <p id="settings-result" class="ln-result"></p>
     </div>
     <p id="last-read" class="cubi-muted ln-text" hidden></p>
@@ -81,26 +99,39 @@
     </div>
 
     <div class="cubi-card">
-      <h2 class="cubi-section-title">附近的人</h2>
+      <div class="ln-card-head">
+        <h2 class="cubi-section-title">附近的人</h2>
+        <span class="cubi-spacer"></span>
+        <button id="scan" class="cubi-btn small">掃描 VPN</button>
+      </div>
+      <!-- The app's README: a scan connects to every address of the VPN's /24 in a short time. -->
+      <p class="cubi-muted ln-text ln-note">掃描會連線所在 VPN 網段的每個位址；在公司 VPN 使用前，請先徵得網管同意。</p>
+      <p id="scan-result" class="cubi-muted ln-text ln-note" hidden></p>
+      <p id="scan-say" class="ln-result"></p>
       <div id="empty" hidden>
         <p class="ln-text">沒有找到其他 Mac。</p>
-        <p class="cubi-muted ln-text">請確認：在同一個網路；對方有開 LAN Nudge，或裝了 Cubi 的 LAN Nudge 套件。</p>
+        <p class="cubi-muted ln-text">請確認：在同一個網路；對方有開 LAN Nudge，或裝了 Cubi 的 LAN Nudge 套件。不同 Wi-Fi、同一個 VPN 時，按「掃描 VPN」。</p>
       </div>
       <div id="list" class="ln-list"></div>
     </div>
 
-    <div class="ln-foot">
-      <span class="cubi-muted">預覽</span>
-      <button class="cubi-btn small" data-preview="zap">⚡ 觸電</button>
-      <button class="cubi-btn small" data-preview="shake">〰 震動</button>
-      <button class="cubi-btn small" data-preview="knock">✊ 敲門</button>
-      <button class="cubi-btn small" data-preview="face">😝 做鬼臉</button>
-      <button id="preview-more" class="cubi-btn small">附訊息…</button>
-      <span id="preview-result" class="ln-result"></span>
-    </div>
-    <div id="preview-compose" class="ln-compose" hidden>
-      <input id="preview-message" type="text" placeholder="預覽時附上一句話">
-      <span id="preview-count" class="cubi-muted ln-count"></span>
+    <div class="cubi-card">
+      <div class="ln-card-head">
+        <h2 class="cubi-section-title">預覽</h2>
+        <span class="cubi-spacer"></span>
+        <button id="preview-more" class="cubi-btn small">附訊息…</button>
+      </div>
+      <div class="ln-effects">
+        <button class="cubi-btn small" data-preview="zap">⚡ 觸電</button>
+        <button class="cubi-btn small" data-preview="shake">〰 震動</button>
+        <button class="cubi-btn small" data-preview="knock">✊ 敲門</button>
+        <button class="cubi-btn small" data-preview="face">😝 做鬼臉</button>
+      </div>
+      <div id="preview-compose" class="ln-compose" hidden>
+        <input id="preview-message" type="text" placeholder="預覽時附上一句話">
+        <span id="preview-count" class="cubi-muted ln-count"></span>
+      </div>
+      <p id="preview-result" class="ln-result"></p>
     </div>
   </section>
 </main>
@@ -176,6 +207,11 @@ function render(state) {
   // The last read receipt for one of ours (a receiver who clicked 確認).
   $("last-read").hidden = !state.lastRead;
   $("last-read").textContent = state.lastRead ? `最近：${state.lastRead} 已讀` : "";
+  // 掃描 VPN: pressed again only once the last one ended; its result stays until the next.
+  $("scan").disabled = !!state.scanning;
+  $("scan").textContent = state.scanning ? "掃描中…" : "掃描 VPN";
+  $("scan-result").hidden = !state.scanResult || !!state.scanning;
+  $("scan-result").textContent = state.scanResult ? `上次掃描：${state.scanResult}` : "";
 
   const peers = Array.isArray(state.peers) ? state.peers : [];
   $("empty").hidden = peers.length > 0;
@@ -203,6 +239,7 @@ function makeRow(id) {
   row.dataset.id = id;
   const line = element("div", "ln-line");
   line.appendChild(element("span", "ln-peer"));
+  const effects = element("div", "ln-effects");
   // Room in this line for the sender's 超～醒目 option once the protocol carries it.
   const compose = element("div", "ln-compose");
   compose.hidden = true;
@@ -217,7 +254,7 @@ function makeRow(id) {
   const buttons = EFFECTS.map(([effect, label]) => {
     const b = element("button", "cubi-btn small", label);
     b.addEventListener("click", () => send(id, effect, input, all(), result));
-    line.appendChild(b);
+    effects.appendChild(b);
     return b;
   });
   const all = () => [...buttons, go];
@@ -236,7 +273,7 @@ function makeRow(id) {
   counted();
   msg.append(pick, input, go);
   compose.append(msg, count);
-  row.append(line, compose, result);
+  row.append(line, effects, compose, result);
   return row;
 }
 
@@ -311,6 +348,16 @@ setting("muted", v => call("set-muted", { muted: v }));
 setting("loud", v => call("set-loud", { loud: v }));
 setting("sticky", v => call("set-sticky", { sticky: v }));
 setting("receipts", v => call("set-receipts", { receipts: v }));
+$("scan").addEventListener("click", async () => {
+  if ($("scan").disabled) return;
+  $("scan").disabled = true;
+  const r = await call("scan-vpn");
+  // On its way, the state says 掃描中… and then the result; refused, say why and let it be pressed.
+  if (!r.ok) {
+    say($("scan-say"), r);
+    $("scan").disabled = !!current?.scanning;
+  }
+});
 $("ax-open").addEventListener("click", async () => {
   const r = await call("request-accessibility");
   if (!r.ok) say($("preview-result"), r);

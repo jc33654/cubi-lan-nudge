@@ -2,7 +2,7 @@
 
 ## LAN Nudge (MIT)
 
-This plugin builds on LAN Nudge, included as the `upstream` git submodule (https://github.com/charliemail/lan-nudge, tag v0.5.1). The helper compiles five of its source files unchanged, through the symlinks in `helper/Sources/LanNudgeHelper/` (`Protocol.swift`, `Identity.swift`, `PeerNetwork.swift`, `ReceiveGate.swift`, `WindowShaker.swift`), and `helper/Sources/LanNudgeHelper/NudgeViewShim.swift` repeats `NudgeView.shakeOffset` from its `LANNudge/NudgeView.swift`. Its license:
+This plugin builds on LAN Nudge, included as the `upstream` git submodule (https://github.com/charliemail/lan-nudge, tag v0.6.0). The helper compiles five of its source files unchanged, through the symlinks in `helper/Sources/LanNudgeHelper/` (`Protocol.swift`, `Identity.swift`, `PeerNetwork.swift`, `ReceiveGate.swift`, `WindowShaker.swift`), and `helper/Sources/LanNudgeHelper/NudgeViewShim.swift` repeats `NudgeView.shakeOffset` from its `LANNudge/NudgeView.swift`. Its license:
 
 ```
 MIT License

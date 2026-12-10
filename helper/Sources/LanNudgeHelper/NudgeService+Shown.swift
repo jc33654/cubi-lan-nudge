@@ -51,8 +51,17 @@ extension NudgeService {
     /// The app's list labels, by peer id: the name made plain, and when two plain names are the
     /// same, the first four hex digits of the advertised fingerprint hint ("?" if it has none).
     /// Every part comes from the peer's own Bonjour record, so the whole label is made plain again.
+    /// A remembered peer's name ends in the app's 「（VPN）」, which a long name must not lose: the name is
+    /// cut to make room and the suffix put back (only on the app's remembered ids, so a Bonjour name
+    /// that happens to end so is left alone).
     static func labels(for peers: [Peer]) -> [String: String] {
-        let names = peers.map { CubiChannel.plain($0.name, limit: CubiChannel.nameLimit, fallback: "未知裝置") }
+        let names = peers.map { peer in
+            guard peer.id.hasPrefix(rememberedPrefix), peer.name.hasSuffix(vpnSuffix) else {
+                return CubiChannel.plain(peer.name, limit: CubiChannel.nameLimit, fallback: "未知裝置")
+            }
+            return CubiChannel.plain(String(peer.name.dropLast(vpnSuffix.count)), limit: CubiChannel.nameLimit - vpnSuffix.count,
+                                     fallback: "未知裝置") + vpnSuffix
+        }
         var labels: [String: String] = [:]
         for (peer, name) in zip(peers, names) {
             var label = name
