@@ -13,7 +13,9 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct KnownPeersTests {
-    static let labels = ["Cubi LAN Nudge Test C", "Cubi LAN Nudge Test D"]
+    /// Its own: suites run side by side and each deletes its identities before and after, so a label
+    /// shared with another suite (A and B, C and D, E are taken) pulls the identity from under it.
+    static let labels = ["Cubi LAN Nudge Test Known A", "Cubi LAN Nudge Test Known B"]
 
     static func deleteIdentity(_ label: String) {
         SecItemDelete([kSecClass: kSecClassCertificate, kSecAttrLabel: label] as CFDictionary)
@@ -35,13 +37,21 @@ struct KnownPeersTests {
         init(identity: LocalIdentity, store: KnownPeerStore = MemoryKnownPeerStore(), scanPause: Duration = .zero) {
             self.store = store
             service = NudgeService(network: PeerNetwork(identity: identity, displayName: "B", advertise: false),
-                                   present: { [unowned self] in asked.append($0); return (.shown, asked.count) },
-                                   peersChanged: { [unowned self] in changes += 1 }, shakeWindow: { false },
-                                   screenAway: { false }, log: { [unowned self] in logged.append($0) }, known: store,
-                                   hello: { [unowned self] peer in greeted.append(peer.hint); return helloAnswer },
-                                   scan: { [unowned self] in
+                                   // Weak: a probe a test started may still run after the test (and its rig) ended.
+                                   present: { [weak self] ask in
+                                       guard let self else { return (.unavailable, 0) }
+                                       asked.append(ask)
+                                       return (.shown, asked.count)
+                                   },
+                                   peersChanged: { [weak self] in self?.changes += 1 }, shakeWindow: { false },
+                                   screenAway: { false }, log: { [weak self] in self?.logged.append($0) }, known: store,
+                                   hello: { [weak self] peer in
+                                       self?.greeted.append(peer.hint)
+                                       return self?.helloAnswer ?? nil
+                                   },
+                                   scan: { [weak self] in
                                        if scanPause > .zero { try? await Task.sleep(for: scanPause) }
-                                       return scanAnswer
+                                       return self?.scanAnswer ?? nil
                                    },
                                    after: { _, _ in })
         }
@@ -78,6 +88,10 @@ struct KnownPeersTests {
         // Bonjour sees it again: its own row takes the remembered one's place.
         rig.service.setPeers([Self.bonjourPeer(hint, addrs: ["192.168.1.10", "10.8.0.20"])])
         #expect(rig.listed == [["id": "LANNudge-\(hint)", "name": "小明"]])
+
+        // Bonjour loses it again: no stale 「（VPN）」 row from before, until a hello is answered.
+        rig.service.setPeers([])
+        #expect(rig.service.peers.isEmpty)
     }
 
     @Test func aRememberedPeerThatStopsAnsweringLeavesTheListButKeepsItsNameForANudge() async throws {
@@ -268,6 +282,48 @@ struct KnownPeersTests {
         app.start()
         let r = await app.handle(CubiChannel.Call(id: 1, action: "scan-vpn", args: [:]))
         #expect(!r.ok && r.out["error"] as? String == "預覽：不掃描")
+    }
+
+    /// The whole remembered path with the real network code over loopback (no VPN): A met B on
+    /// "Bonjour" (its record's address and port), B leaves, A greets B at the remembered address, lists
+    /// it 「B（VPN）」, and a nudge sent to that row reaches B, which remembered A at 127.0.0.1. Every
+    /// listener on a port of the system's choosing.
+    @Test func aRememberedPeerIsGreetedListedAndNudgedOverLoopback() async throws {
+        defer { Self.labels.forEach(Self.deleteIdentity) }
+        Self.labels.forEach(Self.deleteIdentity)
+        let a = try LocalIdentity.loadOrCreate(label: Self.labels[0])
+        let b = try LocalIdentity.loadOrCreate(label: Self.labels[1])
+        var shown: [CubiChannel.Ask] = []
+        let bNetwork = PeerNetwork(identity: b, displayName: "B", advertise: false)
+        let bStore = MemoryKnownPeerStore()
+        let bService = NudgeService(network: bNetwork, present: { shown.append($0); return (.shown, shown.count) }, peersChanged: {},
+                                    shakeWindow: { false }, screenAway: { false }, known: bStore)
+        let aNetwork = PeerNetwork(identity: a, displayName: "A", advertise: false)
+        let aService = NudgeService(network: aNetwork, present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false },
+                                    screenAway: { false })
+        defer { withExtendedLifetime((aService, bService)) {} }
+        bNetwork.startListener(port: nil)
+        aNetwork.startListener(port: nil)
+        var ports: (UInt16?, UInt16?) = (nil, nil)
+        for _ in 0..<50 where ports.0 == nil || ports.1 == nil {
+            try await Task.sleep(for: .milliseconds(20))
+            ports = (bNetwork.listeningPort, aNetwork.listeningPort)
+        }
+        let bPort = try #require(ports.0)
+        #expect(bPort != Wire.preferredPort && ports.1 != Wire.preferredPort)
+        let bHint = Fingerprint.hint(b.fingerprint)
+
+        aService.setPeers([Peer(id: "LANNudge-B", name: "B", hint: bHint,
+                                candidates: [.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: bPort)!)])])
+        // B leaves: setPeers greets it on its own (a Task); waited for up to past the 5-second deadline.
+        aService.setPeers([])
+        for _ in 0..<300 where aService.peers.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(NudgeService.list(aService.peers) == [["id": "remembered-\(bHint)", "name": "B（VPN）"]])
+        #expect(try bStore.load().entries[Fingerprint.hint(a.fingerprint)]?.addresses == ["127.0.0.1"])
+
+        let result = await aService.send(peerID: "remembered-\(bHint)", effect: "knock")
+        #expect(result.ok && result.out["result"] as? String == SendOutcome.ack(.displayed).message)
+        #expect(shown.last?.effect == "knock" && shown.last?.from == "A（VPN）")
     }
 
     /// Never the system's Accessibility permission (asking lists the test runner in System Settings).

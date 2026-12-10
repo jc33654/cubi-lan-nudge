@@ -72,8 +72,11 @@ private final class Lines: @unchecked Sendable {
     // state says why, for the panel, instead of an empty neighbourhood (F-P2-6).
     #expect((app.problem ?? "").hasPrefix("鑰匙圈："))
 
-    // The state follows, at most once per interval, the last change included.
-    try await Task.sleep(for: HelperApp.stateInterval + .milliseconds(300))
+    // The state follows, at most once per interval, the last change included: waited for (up to a
+    // deadline far past the interval) rather than slept a fixed time, as the main actor's timer runs
+    // late while suites beside this one keep it busy.
+    let deadline = ContinuousClock.now + .seconds(5)
+    while lines.states.last?["needsName"] as? Bool != false, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
     #expect(lines.states.last?["needsName"] as? Bool == false)
     #expect(lines.states.last?["name"] as? String == "alpha")
     #expect((lines.states.last?["problem"] as? String ?? "").hasPrefix("鑰匙圈："))
@@ -107,12 +110,18 @@ private final class Lines: @unchecked Sendable {
 @Test func manyChangesMakeFewStatesAndTheLastOneGoesOut() async throws {
     let lines = Lines(), names = MemoryNames()
     let app = HelperApp(channel: CubiChannel(output: lines.write), store: names, accessibility: granted) { _ in throw NoNetwork() }
+    let first = ContinuousClock.now
     for _ in 0..<20 { app.stateChanged() }
     #expect(lines.states.count == 1)
     names.name = "alpha"
     app.stateChanged()
-    try await Task.sleep(for: HelperApp.stateInterval + .milliseconds(300))
+    // Waited for rather than slept a fixed time: the timer is on the main actor, which suites running
+    // beside this one keep busy (keychain identities, TLS callbacks). Never before stateInterval
+    // after the first went out (the throttle); at all within the deadline (the last change goes out).
+    while lines.states.count < 2, ContinuousClock.now - first < .seconds(5) { try await Task.sleep(for: .milliseconds(10)) }
+    let arrived = ContinuousClock.now
     #expect(lines.states.count == 2)
+    #expect(arrived - first >= HelperApp.stateInterval)
     #expect(lines.states.last?["name"] as? String == "alpha")
 }
 
