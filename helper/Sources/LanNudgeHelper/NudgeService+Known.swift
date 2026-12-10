@@ -6,8 +6,8 @@ import Foundation
 extension NudgeService {
     /// When a probe's hello is refused by the system's local network privacy (the connection's own
     /// unsatisfiedReason, not a guess): what the panel says until a hello is answered or Bonjour shows
-    /// someone. Its entry may be named for the helper or for Cubi, which starts it.
-    static let localNetworkText = "未允許區域網路存取：請到「系統設定 → 隱私權與安全性 → 區域網路」打開 LAN Nudge for Cubi（清單裡也可能叫 Cubi）。"
+    /// someone. The entry is named for the helper's executable (seen in System Settings on macOS 26).
+    static let localNetworkText = "未允許區域網路存取：請到「系統設定 → 隱私權與安全性 → 區域網路」打開 lan-nudge-helper。"
     /// How often remembered peers are greeted (the app's), and how long after a network change.
     static let probeInterval: TimeInterval = 300
     static let settleAfterNetworkChange: TimeInterval = 3
