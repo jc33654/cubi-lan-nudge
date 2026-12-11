@@ -10,6 +10,8 @@ permissions:
 jobs:
   release:
     runs-on: macos-26
+    # About 3× the longest run so far (388 s); a hung run stops here instead of at GitHub's 6 hours.
+    timeout-minutes: 20
     # The signing certificate is a secret of this environment only. The environment asks for an
     # approval before the job starts and admits v* tags only (repo Settings → Environments).
     environment: release

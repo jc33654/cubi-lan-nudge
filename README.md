@@ -96,6 +96,7 @@ zsh scripts/build.sh <簽章身分>
 1. 鑰匙圈存取 → 憑證輔助程式 → 製作憑證：名稱 `cubi-lan-nudge`、自簽根憑證、程式碼簽署。只給這個 repo 用，不跟 Cubi 的 `cubi-dev` 共用。
 2. 把 `security find-identity -p codesigning` 列出的這張憑證的 SHA-1 填進 `scripts/install.sh` 的 `REQUIREMENT`（格式寫在它旁邊），commit。用它跑一次 `scripts/build.sh cubi-lan-nudge`，解開 `dist/lan-nudge.zip`，`codesign -d -r- lan-nudge/bin/lan-nudge-helper` 印出的 designated requirement 要含同一個 `H"…"`。
 3. 匯出 `.p12`，`base64 -i cubi-lan-nudge.p12 | pbcopy`。GitHub repo → Settings → Environments 建 `release`：Required reviewers 勾自己；Deployment branches and tags 只允許 tag `v*`；Environment secrets 加 `LAN_NUDGE_CERT_P12`（貼上）與 `LAN_NUDGE_CERT_PASSWORD`。之後刪掉 `.p12`。
+   - **私人 repo 沒有 Required reviewers**：GitHub 的 Free、Pro、Team 方案只有公開 repo 能設這一項。repo 還是私人時，`release` 環境少了「核准」這一道，只剩「只允許 tag `v*`」，所以能 push tag 的人就能讓 job 拿到憑證。公開之後再回來勾 Required reviewers。這個 repo 公開後已經設好。
 
 每次：在 main 上 `git tag vX.Y.Z && git push origin vX.Y.Z`，到 Actions 核准 `release` 環境。`.github/workflows/release.yml` 確認 tag 在 main 上、`install.sh` 有 `REQUIREMENT`，匯入憑證到用完即刪的鑰匙圈，跑 `scripts/build.sh cubi-lan-nudge`（含 `check.sh`），照 `install.sh` 的方式驗簽章，把 `lan-nudge.zip` 與 `.sha256` 掛到 Release。
 
