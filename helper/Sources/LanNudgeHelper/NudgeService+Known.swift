@@ -15,6 +15,14 @@ extension NudgeService {
     static let rememberedPrefix = "remembered-"
     static let vpnSuffix = "（VPN）"
 
+    /// `body` (a hello or a scan) only with a real listening port: upstream's hello and scanVPN read
+    /// `listener?.port`, which is 0, not nil, for a moment after start, and would send that 0 as the port
+    /// to remember us at. nil (nothing sent, nothing learned) otherwise.
+    static func whenListening<T>(_ port: UInt16?, _ body: () async -> T?) async -> T? {
+        guard let port, port != 0 else { return nil }
+        return await body()
+    }
+
     /// The app's 300-second round, for as long as the service lives.
     func startRemembering() {
         Task { @MainActor [weak self] in
@@ -31,7 +39,11 @@ extension NudgeService {
     /// invalid (the app's AppModel.receive).
     func heardHello(from sender: String, host: String?, port: UInt16, name: String?, now: Date) -> AckStatus {
         let hint = Fingerprint.hint(sender)
-        guard let host, known.heard(from: hint, host: host, port: port, name: name, now: now) else { return .invalid }
+        // Port 0: the sender's listener had no real port yet (upstream's hello sends it then). Not one to
+        // keep: a peer remembered already keeps its port; one met for the first time is not kept. A 0
+        // remembered before this check counts as no port.
+        guard let host, let port = port != 0 ? port : (known.entries[hint]?.port).flatMap({ $0 == 0 ? nil : $0 }),
+              known.heard(from: hint, host: host, port: port, name: name, now: now) else { return .invalid }
         saveKnown()
         if !bonjourPeers.contains(where: { $0.hint == hint }) { remembered[hint] = known.peer(hint) }
         updatePeers()

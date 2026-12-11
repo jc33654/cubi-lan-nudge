@@ -115,8 +115,8 @@ final class NudgeService {
         self.screenAway = screenAway
         self.log = log
         self.knownStore = known
-        self.hello = hello ?? { [network] in await network.hello($0) }
-        self.scan = scan ?? { [network] in await network.scanVPN() }
+        self.hello = hello ?? { [network] peer in await Self.whenListening(network.listeningPort) { await network.hello(peer) } }
+        self.scan = scan ?? { [network] in await Self.whenListening(network.listeningPort) { await network.scanVPN() } }
         self.after = after
         do {
             self.known = try known.load()
