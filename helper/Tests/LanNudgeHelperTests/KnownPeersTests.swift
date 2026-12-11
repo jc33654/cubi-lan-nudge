@@ -239,20 +239,16 @@ struct KnownPeersTests {
         receiverNetwork.startListener(port: nil)
         let senderNetwork = PeerNetwork(identity: a, displayName: "A", advertise: false)
         senderNetwork.startListener(port: nil)
-        var ports: (UInt16?, UInt16?) = (nil, nil)
-        for _ in 0..<50 where ports.0 == nil || ports.1 == nil {
-            try await Task.sleep(for: .milliseconds(20))
-            ports = (receiverNetwork.listeningPort, senderNetwork.listeningPort)
-        }
-        let port = try #require(ports.0)
-        #expect(port != Wire.preferredPort && ports.1 != Wire.preferredPort)
+        let port = try await readyPort(receiverNetwork)
+        let senderPort = try await readyPort(senderNetwork)
+        #expect(port != Wire.preferredPort && senderPort != Wire.preferredPort)
         let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
         let peer = Peer(id: "LANNudge-B", name: "B", hint: Fingerprint.hint(b.fingerprint), candidates: [endpoint])
 
         #expect(await senderNetwork.hello(peer) == .ack(.displayed))
         let hint = Fingerprint.hint(a.fingerprint)
         #expect(try store.load().entries[hint]?.addresses == ["127.0.0.1"])
-        #expect(try store.load().entries[hint]?.port == ports.1)
+        #expect(try store.load().entries[hint]?.port == senderPort)
         #expect(NudgeService.list(receiver.peers) == [["id": "remembered-\(hint)", "name": "A（VPN）"]])
     }
 
@@ -304,13 +300,9 @@ struct KnownPeersTests {
         defer { withExtendedLifetime((aService, bService)) {} }
         bNetwork.startListener(port: nil)
         aNetwork.startListener(port: nil)
-        var ports: (UInt16?, UInt16?) = (nil, nil)
-        for _ in 0..<50 where ports.0 == nil || ports.1 == nil {
-            try await Task.sleep(for: .milliseconds(20))
-            ports = (bNetwork.listeningPort, aNetwork.listeningPort)
-        }
-        let bPort = try #require(ports.0)
-        #expect(bPort != Wire.preferredPort && ports.1 != Wire.preferredPort)
+        let bPort = try await readyPort(bNetwork)
+        let aPort = try await readyPort(aNetwork)
+        #expect(bPort != Wire.preferredPort && aPort != Wire.preferredPort)
         let bHint = Fingerprint.hint(b.fingerprint)
 
         aService.setPeers([Peer(id: "LANNudge-B", name: "B", hint: bHint,

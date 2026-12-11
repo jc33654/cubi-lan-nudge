@@ -8,6 +8,26 @@ import Testing
 // identities in the login keychain, deleted before and after. Their labels are the plugin's own,
 // apart from the app's "LAN Nudge Test A/B" and both apps' "… Identity".
 
+/// The port `network` listens on, once it is a real one. For a moment after start the listener's port
+/// is 0, not nil (Network sets the real one in the background, about a millisecond later), and a send
+/// to port 0 fails at once: ReadReceiptTests' occasional "未收到確認" was that. Once it is not 0 it
+/// listens (the reviewer's probe: 300 connects at that moment, all taken).
+@MainActor
+func readyPort(_ network: PeerNetwork) async throws -> UInt16 {
+    try await readyPort(reading: { network.listeningPort })
+}
+
+/// Looks first, then every 20 ms, for up to a second, until `reading` gives a port that is not 0.
+@MainActor
+func readyPort(reading: @MainActor () -> UInt16?) async throws -> UInt16 {
+    var port = reading()
+    for _ in 0..<50 where port == nil || port == 0 {
+        try await Task.sleep(for: .milliseconds(20))
+        port = reading()
+    }
+    return try #require(port.flatMap { $0 == 0 ? nil : $0 })
+}
+
 @MainActor
 @Suite(.serialized)
 struct NudgeServiceTests {
@@ -26,6 +46,41 @@ struct NudgeServiceTests {
         #expect(NudgeService.effect(cubi: "cartoonShock") == nil)
     }
 
+    /// readyPort waits past nil and past 0: what the listener reports in turn after start. Its reads are
+    /// a fixed sequence here, so this does not depend on when the real port arrives.
+    @Test func readyPortWaitsPastNilAndZero() async throws {
+        var reads: [UInt16?] = [nil, 0, 0, 4242]
+        let port = try await readyPort(reading: { reads.count > 1 ? reads.removeFirst() : reads[0] })
+        #expect(port == 4242)
+    }
+
+    /// The port readyPort gives back for a real listener is not 0 and takes a connection.
+    @Test func aRealListenersReadyPortTakesAConnection() async throws {
+        defer { Self.labels.forEach(Self.deleteIdentity) }
+        Self.labels.forEach(Self.deleteIdentity)
+        let network = PeerNetwork(identity: try LocalIdentity.loadOrCreate(label: Self.labels[0]), displayName: "A", advertise: false)
+        network.startListener(port: nil)
+        let port = try await readyPort(network)
+        #expect(port != 0 && port != Wire.preferredPort)
+        #expect(Self.tcpConnects(port))
+        withExtendedLifetime(network) {}
+    }
+
+    /// A plain TCP connect to 127.0.0.1:`port` (the TLS that would follow is not needed to know it listens).
+    static func tcpConnects(_ port: UInt16) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        } == 0
+    }
+
     @Test func cubisAnswerDecidesTheAckAndSendingReportsTheOutcome() async throws {
         defer { Self.labels.forEach(Self.deleteIdentity) }
         Self.labels.forEach(Self.deleteIdentity)
@@ -39,12 +94,7 @@ struct NudgeServiceTests {
                                     shakeWindow: { false })
         defer { withExtendedLifetime(receiver) {} }
         receiverNetwork.startListener(port: nil)
-        var port: UInt16?
-        for _ in 0..<50 where port == nil {
-            try await Task.sleep(for: .milliseconds(20))
-            port = receiverNetwork.listeningPort
-        }
-        let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: try #require(port))!)
+        let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: try await readyPort(receiverNetwork))!)
 
         // The sending side, with the receiver as its one peer.
         let senderNetwork = PeerNetwork(identity: a, displayName: "A", advertise: false)

@@ -171,11 +171,6 @@ struct ReadReceiptTests {
     }
 
     private func endpoint(_ network: PeerNetwork) async throws -> NWEndpoint {
-        var port: UInt16?
-        for _ in 0..<50 where port == nil {
-            try await Task.sleep(for: .milliseconds(20))
-            port = network.listeningPort
-        }
-        return NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: try #require(port))!)
+        NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: try await readyPort(network))!)
     }
 }
