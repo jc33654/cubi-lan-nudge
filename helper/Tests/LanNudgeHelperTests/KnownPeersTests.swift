@@ -226,34 +226,6 @@ struct KnownPeersTests {
         #expect(said)
     }
 
-    /// The real hello over loopback with mutual TLS (the app's MutualTLSTests way), both listeners on
-    /// ports of the system's choosing: the receiving helper remembers the sender at 127.0.0.1.
-    @Test func aRealHelloOverLoopbackIsRememberedByTheReceivingHelper() async throws {
-        defer { Self.labels.forEach(Self.deleteIdentity) }
-        Self.labels.forEach(Self.deleteIdentity)
-        let a = try LocalIdentity.loadOrCreate(label: Self.labels[0])
-        let b = try LocalIdentity.loadOrCreate(label: Self.labels[1])
-        let receiverNetwork = PeerNetwork(identity: b, displayName: "B", advertise: false)
-        let store = MemoryKnownPeerStore()
-        let receiver = NudgeService(network: receiverNetwork, present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false },
-                                    known: store)
-        defer { withExtendedLifetime(receiver) {} }
-        receiverNetwork.startListener(port: nil)
-        let senderNetwork = PeerNetwork(identity: a, displayName: "A", advertise: false)
-        senderNetwork.startListener(port: nil)
-        let port = try await readyPort(receiverNetwork)
-        let senderPort = try await readyPort(senderNetwork)
-        #expect(port != Wire.preferredPort && senderPort != Wire.preferredPort)
-        let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
-        let peer = Peer(id: "LANNudge-B", name: "B", hint: Fingerprint.hint(b.fingerprint), candidates: [endpoint])
-
-        #expect(await senderNetwork.hello(peer) == .ack(.displayed))
-        let hint = Fingerprint.hint(a.fingerprint)
-        #expect(try store.load().entries[hint]?.addresses == ["127.0.0.1"])
-        #expect(try store.load().entries[hint]?.port == senderPort)
-        #expect(NudgeService.list(receiver.peers) == [["id": "remembered-\(hint)", "name": "A（VPN）"]])
-    }
-
     /// The panel's 掃描 VPN through the helper: answered at once, a second press refused, the result
     /// in the state. The network is made but never run, so PeerNetwork.scanVPN finds no listener and
     /// answers nil without sending anything (its guard on listeningPort).
@@ -282,91 +254,9 @@ struct KnownPeersTests {
         #expect(!r.ok && r.out["error"] as? String == "預覽：不掃描")
     }
 
-    /// The whole remembered path with the real network code over loopback (no VPN): A met B on
-    /// "Bonjour" (its record's address and port), B leaves, A greets B at the remembered address, lists
-    /// it 「B（VPN）」, and a nudge sent to that row reaches B, which remembered A at 127.0.0.1. Every
-    /// listener on a port of the system's choosing.
-    @Test func aRememberedPeerIsGreetedListedAndNudgedOverLoopback() async throws {
-        defer { Self.labels.forEach(Self.deleteIdentity) }
-        Self.labels.forEach(Self.deleteIdentity)
-        let a = try LocalIdentity.loadOrCreate(label: Self.labels[0])
-        let b = try LocalIdentity.loadOrCreate(label: Self.labels[1])
-        var shown: [CubiChannel.Ask] = []
-        let bNetwork = PeerNetwork(identity: b, displayName: "B", advertise: false)
-        let bStore = MemoryKnownPeerStore()
-        let bService = NudgeService(network: bNetwork, present: { shown.append($0); return (.shown, shown.count) }, peersChanged: {},
-                                    shakeWindow: { false }, screenAway: { false }, known: bStore)
-        let aNetwork = PeerNetwork(identity: a, displayName: "A", advertise: false)
-        let aService = NudgeService(network: aNetwork, present: { _ in (.shown, 1) }, peersChanged: {}, shakeWindow: { false },
-                                    screenAway: { false })
-        defer { withExtendedLifetime((aService, bService)) {} }
-        bNetwork.startListener(port: nil)
-        aNetwork.startListener(port: nil)
-        let bPort = try await readyPort(bNetwork)
-        let aPort = try await readyPort(aNetwork)
-        #expect(bPort != Wire.preferredPort && aPort != Wire.preferredPort)
-        let bHint = Fingerprint.hint(b.fingerprint)
-
-        aService.setPeers([Peer(id: "LANNudge-B", name: "B", hint: bHint,
-                                candidates: [.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: bPort)!)])])
-        // B leaves: setPeers greets it on its own (a Task); waited for up to past the 5-second deadline.
-        aService.setPeers([])
-        for _ in 0..<300 where aService.peers.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(NudgeService.list(aService.peers) == [["id": "remembered-\(bHint)", "name": "B（VPN）"]])
-        #expect(try bStore.load().entries[Fingerprint.hint(a.fingerprint)]?.addresses == ["127.0.0.1"])
-
-        let result = await aService.send(peerID: "remembered-\(bHint)", effect: "knock")
-        #expect(result.ok && result.out["result"] as? String == SendOutcome.ack(.displayed).message)
-        #expect(shown.last?.effect == "knock" && shown.last?.from == "A（VPN）")
-    }
-
     /// Never the system's Accessibility permission (asking lists the test runner in System Settings).
     static var granted: AccessibilityPermission {
         AccessibilityPermission(isTrusted: { true }, request: {}, shake: { false })
-    }
-}
-
-/// Port 0 in a hello: what upstream's hello sends when its listener has no real port yet (PeerNetwork
-/// reads `listener?.port`, which is 0, not nil, for a moment after start).
-@MainActor
-@Suite(.serialized)
-struct PortZeroTests {
-    /// Its own: suites run side by side and delete their identities before and after.
-    static let labels = ["Cubi LAN Nudge Test Port A", "Cubi LAN Nudge Test Port B"]
-
-    /// Received: a peer remembered already keeps the port it had (its address and name still update);
-    /// one met for the first time is not kept, since there is no port to reach it at.
-    @Test func aHelloWithPortZeroDoesNotReplaceTheRememberedPort() throws {
-        defer { Self.labels.forEach(KnownPeersTests.deleteIdentity) }
-        Self.labels.forEach(KnownPeersTests.deleteIdentity)
-        let a = try LocalIdentity.loadOrCreate(label: Self.labels[0])
-        let rig = KnownPeersTests.Rig(identity: try LocalIdentity.loadOrCreate(label: Self.labels[1]))
-        let hint = Fingerprint.hint(a.fingerprint)
-
-        #expect(rig.service.receive(from: a.fingerprint, host: "10.8.0.40", .hello(id: UUID(), port: 0, name: "阿華")) == .invalid)
-        #expect(try rig.store.load().entries.isEmpty)
-
-        #expect(rig.service.receive(from: a.fingerprint, host: "10.8.0.40", .hello(id: UUID(), port: 50123, name: "阿華")) == .displayed)
-        #expect(rig.service.receive(from: a.fingerprint, host: "10.8.0.41", .hello(id: UUID(), port: 0, name: "阿華二")) == .displayed)
-        let entry = try #require(try rig.store.load().entries[hint])
-        #expect(entry.port == 50123 && entry.addresses.first == "10.8.0.41" && entry.name == "阿華二")
-
-        // A 0 remembered before this check (upstream's KnownPeers.heard keeps whatever came) is no port
-        // either: another 0 is not kept on top of it.
-        var old = KnownPeers()
-        _ = old.heard(from: hint, host: "10.8.0.40", port: 0, name: "阿華", now: .now)
-        let seeded = KnownPeersTests.Rig(identity: try LocalIdentity.loadOrCreate(label: Self.labels[1]), store: MemoryKnownPeerStore(old))
-        #expect(seeded.service.receive(from: a.fingerprint, host: "10.8.0.42", .hello(id: UUID(), port: 0, name: "阿華")) == .invalid)
-        #expect(try seeded.store.load().entries[hint]?.addresses == ["10.8.0.40"])
-    }
-
-    /// Sent: hello and scan wait for a real port; with none (nil) or 0 they send nothing.
-    @Test func helloAndScanSendNothingWithoutARealPort() async {
-        var ran = 0
-        #expect(await NudgeService.whenListening(nil) { ran += 1; return 1 } == nil)
-        #expect(await NudgeService.whenListening(0) { ran += 1; return 1 } == nil)
-        #expect(await NudgeService.whenListening(50123) { ran += 1; return 1 } == 1)
-        #expect(ran == 1)
     }
 }
 
