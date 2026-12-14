@@ -204,7 +204,9 @@ struct KnownPeersTests {
         defer { Self.labels.forEach(Self.deleteIdentity) }
         Self.labels.forEach(Self.deleteIdentity)
         let a = try LocalIdentity.loadOrCreate(label: Self.labels[0])
-        let suite = "cc.dotdot.cubi-lan-nudge.test-\(UUID().uuidString)"
+        // Fixed, not one per run: the suite's plist stays in the real ~/Library/Preferences after
+        // removePersistentDomain (UserDefaults does not follow HOME). The suite runs serialized.
+        let suite = "cc.dotdot.cubi-lan-nudge.test"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = DefaultsKnownPeerStore(defaults)
