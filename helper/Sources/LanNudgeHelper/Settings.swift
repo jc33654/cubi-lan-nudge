@@ -12,6 +12,10 @@ protocol NameStore: AnyObject {
     var sticky: Bool { get set }
     /// 點確認時通知對方已讀 (the app's sendReadReceipts, on unless turned off): 確認 tells the sender.
     var readReceipts: Bool { get set }
+    /// 桌寵: Cubi's desktop cat for this plugin (Cubi 0.4 `companion`), off unless turned on.
+    var petShown: Bool { get set }
+    /// The cat's colour, one of Cubi's (`CubiChannel.colors`).
+    var petColor: Int { get set }
 }
 
 /// What DefaultsNameStore needs of UserDefaults.
@@ -35,6 +39,8 @@ final class DefaultsNameStore: NameStore {
     /// The app's own keys for the same settings.
     static let stickyKey = "stickyNudges"
     static let readReceiptsKey = "sendReadReceipts"
+    static let petShownKey = "petShown"
+    static let petColorKey = "petColor"
     let defaults: StringDefaults
     init(_ defaults: StringDefaults = UserDefaults.standard) { self.defaults = defaults }
     var name: String? {
@@ -58,6 +64,21 @@ final class DefaultsNameStore: NameStore {
         get { defaults.object(forKey: Self.readReceiptsKey) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Self.readReceiptsKey) }
     }
+    var petShown: Bool {
+        get { defaults.bool(forKey: Self.petShownKey) }
+        set { defaults.set(newValue, forKey: Self.petShownKey) }
+    }
+    var petColor: Int {
+        get { Self.petColor(defaults.object(forKey: Self.petColorKey)) }
+        set { defaults.set(newValue, forKey: Self.petColorKey) }
+    }
+
+    /// A kept colour that is one of Cubi's; anything else (none, out of range, not a number) is the default.
+    static func petColor(_ kept: Any?) -> Int {
+        guard let n = kept as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), let color = Int(exactly: n.doubleValue),
+              CubiChannel.colors.contains(color) else { return CubiChannel.defaultColor }
+        return color
+    }
 }
 
 /// For a dry run: what the user's store held, read once, then kept in memory only.
@@ -67,19 +88,26 @@ final class MemoryNameStore: NameStore {
     var loud: Bool
     var sticky: Bool
     var readReceipts: Bool
+    var petShown: Bool
+    var petColor: Int
     init(copying store: NameStore) {
         name = store.name
         muted = store.muted
         loud = store.loud
         sticky = store.sticky
         readReceipts = store.readReceipts
+        petShown = store.petShown
+        petColor = store.petColor
     }
-    init(name: String?, muted: Bool, loud: Bool = false, sticky: Bool = false, readReceipts: Bool = true) {
+    init(name: String?, muted: Bool, loud: Bool = false, sticky: Bool = false, readReceipts: Bool = true,
+         petShown: Bool = false, petColor: Int = CubiChannel.defaultColor) {
         self.name = name
         self.muted = muted
         self.loud = loud
         self.sticky = sticky
         self.readReceipts = readReceipts
+        self.petShown = petShown
+        self.petColor = petColor
     }
 }
 
@@ -104,7 +132,9 @@ enum StoreChoice {
         return (MemoryNameStore(name: values[DefaultsNameStore.key] as? String, muted: values[DefaultsNameStore.mutedKey] as? Bool ?? false,
                                 loud: values[DefaultsNameStore.loudKey] as? Bool ?? false,
                                 sticky: values[DefaultsNameStore.stickyKey] as? Bool ?? false,
-                                readReceipts: values[DefaultsNameStore.readReceiptsKey] as? Bool ?? true), true)
+                                readReceipts: values[DefaultsNameStore.readReceiptsKey] as? Bool ?? true,
+                                petShown: values[DefaultsNameStore.petShownKey] as? Bool ?? false,
+                                petColor: DefaultsNameStore.petColor(values[DefaultsNameStore.petColorKey])), true)
     }
 }
 

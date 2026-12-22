@@ -60,6 +60,7 @@ final class HelperApp {
 
     func start() {
         if let name = store.name { startNetwork(name) }
+        if store.petShown { sendPet() }
         stateChanged()
         watchAccessibility()
     }
@@ -116,6 +117,15 @@ final class HelperApp {
         }
     }
 
+    /// Whether this Cubi draws a desktop cat (its hello's `features`): 0.3 does not.
+    private var petSupported: Bool { cubiFeatures.contains("companion") }
+
+    /// The 桌寵 as kept, to Cubi: never in a dry run, nor to a Cubi without it.
+    private func sendPet() {
+        guard !dryRun, petSupported else { return }
+        channel.companion(show: store.petShown, color: store.petShown ? store.petColor : nil)
+    }
+
     /// Cubi's `confirmed`: 確認 on a sticky one.
     func confirmed(_ id: Int) { service?.confirmed(id) }
 
@@ -145,10 +155,12 @@ final class HelperApp {
     /// Also 掃描 VPN: whether one runs, and the last one's result (text only, no addresses).
     static func stateData(name: String?, peers: [Peer], problem: String? = nil, muted: Bool = false, loud: Bool = false,
                           sticky: Bool = false, receipts: Bool = true, accessibility: Bool = true, lastRead: String? = nil,
-                          scanning: Bool = false, scanResult: String? = nil) -> [String: Any] {
+                          scanning: Bool = false, scanResult: String? = nil, pet: Bool = false, petColor: Int = CubiChannel.defaultColor,
+                          petSupported: Bool = false) -> [String: Any] {
         var list = NudgeService.list(peers)
         var data: [String: Any] = ["needsName": name == nil, "muted": muted, "loud": loud, "sticky": sticky, "receipts": receipts,
-                                   "accessibility": accessibility, "peers": list, "scanning": scanning]
+                                   "accessibility": accessibility, "peers": list, "scanning": scanning,
+                                   "pet": pet, "petColor": petColor, "petSupported": petSupported]
         if let name { data["name"] = name }
         if let problem { data["problem"] = problem }
         if let lastRead { data["lastRead"] = lastRead }
@@ -169,7 +181,8 @@ final class HelperApp {
     private var currentState: [String: Any] {
         Self.stateData(name: store.name, peers: service?.peers ?? [], problem: Self.shownProblem(problem, localNetworkDenied: service?.localNetworkDenied ?? false), muted: store.muted, loud: store.loud,
                        sticky: store.sticky, receipts: store.readReceipts, accessibility: accessibility, lastRead: lastRead,
-                       scanning: service?.scanning ?? false, scanResult: service?.scanResult)
+                       scanning: service?.scanning ?? false, scanResult: service?.scanResult, pet: store.petShown,
+                       petColor: store.petColor, petSupported: petSupported)
     }
 
     func stateChanged() {
@@ -200,8 +213,8 @@ final class HelperApp {
             startNetwork(name)
             stateChanged()
             return (true, ["name": name])
-        case "set-muted", "set-loud", "set-sticky", "set-receipts":
-            // The 接收設定, each "true" or "false": a call's args are strings.
+        case "set-muted", "set-loud", "set-sticky", "set-receipts", "set-pet":
+            // The 接收設定 and the 桌寵, each "true" or "false": a call's args are strings.
             let key = String(call.action.dropFirst("set-".count))
             guard let raw = call.args[key], ["true", "false"].contains(raw) else { return (false, ["error": "\(key) 要是 true 或 false"]) }
             let on = raw == "true"
@@ -215,12 +228,23 @@ final class HelperApp {
             case "sticky":
                 store.sticky = on
                 service?.setSticky(on)
+            case "pet":
+                store.petShown = on
+                sendPet()
             default:
                 store.readReceipts = on
                 service?.setReadReceipts(on)
             }
             stateChanged()
             return (true, [key: on])
+        case "set-pet-color":
+            guard let raw = call.args["color"], let color = CubiChannel.colors.first(where: { String($0) == raw }) else {
+                return (false, ["error": "color 要是 0 到 9"])
+            }
+            store.petColor = color
+            if store.petShown { sendPet() }
+            stateChanged()
+            return (true, ["petColor": color])
         case "status":
             // What the last `state` said, asked for: Cubi has none until the first is sent.
             return (true, currentState)

@@ -133,3 +133,30 @@ private let granted = AccessibilityPermission(isTrusted: { true }, request: {}, 
                                     domain: { _ in [DefaultsNameStore.readReceiptsKey: false] }, user: { MemoryNameStore(name: nil, muted: false) })
     #expect(!off.store.readReceipts)
 }
+
+// The 桌寵 (Cubi 0.4 `companion`): off and yellow (7, the colour Cubi draws one in without a
+// `color`) until set; a kept colour that is not one of Cubi's 0–9 reads as yellow.
+@Test func thePetIsKeptOffAndYellowUntilSet() throws {
+    let defaults = Defaults()
+    let kept = DefaultsNameStore(defaults)
+    #expect(!kept.petShown && kept.petColor == 7)
+    kept.petShown = true
+    kept.petColor = 2
+    #expect(defaults.values["petShown"] as? Bool == true && defaults.values["petColor"] as? Int == 2)
+    #expect(DefaultsNameStore(defaults).petShown && DefaultsNameStore(defaults).petColor == 2)
+    for odd: Any in [10, -1, "3", true, 2.5] {
+        defaults.values["petColor"] = odd
+        #expect(DefaultsNameStore(defaults).petColor == 7, "\(odd)")
+    }
+    // A dry run reads them from its test domain, as the other settings.
+    let chosen = try StoreChoice.store(environment: ["CUBI_RENDER": "1", StoreChoice.suiteVariable: "test.suite"], ownDomain: "cc.dotdot.cubi-lan-nudge",
+                                       domain: { _ in [DefaultsNameStore.petShownKey: true, DefaultsNameStore.petColorKey: 4] },
+                                       user: { MemoryNameStore(name: nil, muted: false) })
+    #expect(chosen.store.petShown && chosen.store.petColor == 4)
+    let none = try StoreChoice.store(environment: ["CUBI_RENDER": "1", StoreChoice.suiteVariable: "test.suite"], ownDomain: "cc.dotdot.cubi-lan-nudge",
+                                     domain: { _ in [DefaultsNameStore.petColorKey: 12] }, user: { MemoryNameStore(name: nil, muted: false) })
+    #expect(!none.store.petShown && none.store.petColor == 7)
+    // A dry run's copy of the user's store keeps them too.
+    let copy = MemoryNameStore(copying: MemoryNameStore(name: nil, muted: false, petShown: true, petColor: 8))
+    #expect(copy.petShown && copy.petColor == 8)
+}

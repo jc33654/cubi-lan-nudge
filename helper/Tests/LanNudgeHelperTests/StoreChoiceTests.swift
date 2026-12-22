@@ -16,6 +16,8 @@ private final class Names: NameStore {
     var loud = false
     var sticky = false
     var readReceipts = true
+    var petShown = false
+    var petColor = CubiChannel.defaultColor
     init(name: String?, muted: Bool) { self.name = name; self.muted = muted }
 }
 

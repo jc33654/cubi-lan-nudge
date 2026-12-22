@@ -6,6 +6,6 @@
   "panel": { "file": "index.html", "width": 360, "height": 480, "style": "cubi" },
   "service": {
     "run": ["$plugin/bin/lan-nudge-helper"],
-    "events": ["notice", "present", "state", "log", "reply"]
+    "events": ["notice", "present", "state", "log", "reply", "companion"]
   }
 }

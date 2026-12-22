@@ -12,6 +12,8 @@ private final class MemoryNames: NameStore {
     var loud = false
     var sticky = false
     var readReceipts = true
+    var petShown = false
+    var petColor = CubiChannel.defaultColor
 }
 
 private struct NoNetwork: Error {}

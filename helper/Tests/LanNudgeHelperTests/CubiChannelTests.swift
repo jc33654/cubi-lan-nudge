@@ -104,3 +104,15 @@ private final class Sink: @unchecked Sendable {
     #expect(channel.take(Data(#"{"id":99,"ok":true,"type":"presented"}"#.utf8)) == nil)
     #expect(channel.take(Data("not json".utf8)) == nil)
 }
+
+// Cubi 0.4's `companion` (Cubi docs/plugins/reference.md:203): `show` always, `color` only when shown.
+@Test func theCatIsAskedForAndPutAwayInOneLineEach() throws {
+    let sink = Sink(), channel = CubiChannel(output: sink.write)
+    channel.companion(show: true, color: 3)
+    channel.companion(show: false)
+    #expect(sink.lines.count == 2)
+    #expect(sink.lines[0]["type"] as? String == "companion" && sink.lines[0]["show"] as? Bool == true && sink.lines[0]["color"] as? Int == 3)
+    #expect(sink.lines[1]["type"] as? String == "companion" && sink.lines[1]["show"] as? Bool == false && sink.lines[1]["color"] == nil)
+    #expect(Set(sink.lines[0].keys) == ["type", "show", "color"] && Set(sink.lines[1].keys) == ["type", "show"])
+    #expect(CubiChannel.colors == 0...9 && CubiChannel.defaultColor == 7)
+}

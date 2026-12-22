@@ -14,6 +14,9 @@ final class CubiChannel: @unchecked Sendable {
     static let presentWait: TimeInterval = 1.5
     /// Cubi drops a longer line whole (ServiceProtocol.lineLimit), newline not counted.
     static let lineLimit = 16_384
+    /// Cubi's palette, the `color` it takes (0–9); a companion without one is drawn in 7 (yellow).
+    static let colors = 0...9
+    static let defaultColor = 7
 
     /// Cubi's `presented`: drawn, another overlay is up (try again soon), or it cannot draw now
     /// (screen locked or asleep; also no answer in time).
@@ -73,6 +76,13 @@ final class CubiChannel: @unchecked Sendable {
     /// Bytes of the `state` line `data` makes, newline not counted.
     static func stateSize(_ data: [String: Any]) -> Int {
         (try? JSONSerialization.data(withJSONObject: ["type": "state", "data": data], options: [.sortedKeys]))?.count ?? Int.max
+    }
+
+    /// Cubi 0.4's desktop cat for this plugin: shown in `color`, or put away (`color` then left out).
+    func companion(show: Bool, color: Int? = nil) {
+        var event: [String: Any] = ["type": "companion", "show": show]
+        if let color { event["color"] = color }
+        emit(event)
     }
 
     func reply(id: Int, ok: Bool, out: [String: Any]) {
