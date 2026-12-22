@@ -41,7 +41,7 @@
   .ln-set { display: flex; align-items: center; gap: 6px; min-height: 32px; min-width: 0; }
   .ln-set label { min-width: 0; overflow-wrap: anywhere; }
   .ln-sub { padding-left: 18px; }
-  .ln-sub.ln-off { opacity: 0.45; }
+  .ln-off { opacity: 0.45; }
   .ln-tip { font-size: 13px; }
   input[type=checkbox][role=switch] { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 36px; height: 20px;
     margin: 0; padding: 0; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--cubi-ink3) 45%, transparent);
@@ -52,6 +52,12 @@
   input[type=checkbox][role=switch]:checked::after { transform: translateX(16px); }
   input[type=checkbox][role=switch]:disabled { cursor: default; }
   .ln-note { margin: 0 0 8px; }
+  /* 桌寵's colours, Cubi's ten: the picked one ringed. */
+  .ln-colors { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; padding-bottom: 6px; }
+  .ln-swatch { flex: none; width: 20px; height: 20px; padding: 0; border-radius: 50%; cursor: pointer;
+    border: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+  .ln-swatch[aria-pressed=true] { outline: 2px solid var(--cubi-accent); outline-offset: 2px; }
+  .ln-swatch:disabled { cursor: default; }
 </style>
 </head>
 <body>
@@ -89,6 +95,10 @@
       <div class="ln-set"><label for="sticky">點確認才消失</label><span class="cubi-tip ln-tip" title="附訊息的提醒停在右下角，按「確認」才收起來。">ⓘ</span>
         <span class="cubi-spacer"></span><input id="sticky" type="checkbox" role="switch"></div>
       <div id="receipts-line" class="ln-set ln-sub"><label for="receipts">點確認時通知對方已讀</label><span class="cubi-spacer"></span><input id="receipts" type="checkbox" role="switch"></div>
+      <div id="pet-line" class="ln-set"><label for="pet">桌寵</label><span class="cubi-tip ln-tip" title="在桌面上放一隻 Cubi Cat；牠在畫面上時，收到的提醒由牠來演。">ⓘ</span>
+        <span class="cubi-spacer"></span><input id="pet" type="checkbox" role="switch"></div>
+      <div id="pet-colors" class="ln-colors ln-sub" role="group" aria-label="桌寵的顏色"></div>
+      <p id="pet-old" class="cubi-muted ln-text ln-note" hidden>桌寵要 Cubi 0.4 以上。</p>
       <p id="settings-result" class="ln-result"></p>
     </div>
     <p id="last-read" class="cubi-muted ln-text" hidden></p>
@@ -150,8 +160,16 @@ let current = null;
 /** Renaming: states keep coming (peers change), but the page stays on the name until saved or cancelled. */
 let renaming = false;
 /** 接收設定 changes on their way: states from before one must not flip its box back meanwhile. */
-const SETTINGS = ["muted", "loud", "sticky", "receipts"];
+const SETTINGS = ["muted", "loud", "sticky", "receipts", "pet"];
 const changing = new Set();
+// cubi-colors:start  出處 cubi Sources/CubiKit/SessionColor.swift:36–49 @ 5aac248
+const CUBI_COLORS = [["藍", "#4F9CF9"], ["琥珀", "#F5A524"], ["綠", "#3DD68C"], ["粉紅", "#F06292"], ["紫", "#A78BFA"],
+  ["青", "#2DD4BF"], ["紅", "#EF4444"], ["黃", "#FACC15"], ["萊姆", "#A3E635"], ["銀", "#E2E8F0"]];
+// cubi-colors:end
+/** The colour Cubi draws a cat in without one, the helper's default too: 黃. */
+const PET_COLOR = 7;
+/** A colour on its way: states from before it must not move the ring back meanwhile. */
+let pickingColor = false;
 
 function show(view) {
   for (const id of ["off", "naming", "ready"]) $(id).hidden = id !== view;
@@ -197,6 +215,7 @@ function render(state) {
   $("me").textContent = state.name ?? "";
   for (const key of SETTINGS) if (!changing.has(key)) $(key).checked = !!state[key];
   syncReceipts();
+  syncPet(state);
   const [label, tone] = state.problem ? ["網路問題", "danger"] : state.muted ? ["已暫停", "warning"] : ["接收中", "good"];
   $("pill").textContent = label;
   $("pill").className = "cubi-pill " + tone;
@@ -348,6 +367,42 @@ setting("muted", v => call("set-muted", { muted: v }));
 setting("loud", v => call("set-loud", { loud: v }));
 setting("sticky", v => call("set-sticky", { sticky: v }));
 setting("receipts", v => call("set-receipts", { receipts: v }));
+setting("pet", v => call("set-pet", { pet: v }));
+const swatches = CUBI_COLORS.map(([name, hex], i) => {
+  const b = element("button", "ln-swatch");
+  b.style.background = hex;
+  b.title = name;
+  b.setAttribute("aria-label", name);
+  b.addEventListener("click", () => pickColor(i));
+  $("pet-colors").appendChild(b);
+  return b;
+});
+function ringColor(i) {
+  swatches.forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
+}
+/** 桌寵 needs a Cubi that draws one (0.4, the helper's petSupported): greyed otherwise, the choice kept. */
+function syncPet(state) {
+  const ok = state.petSupported === true;
+  $("pet").disabled = !ok;
+  $("pet-line").classList.toggle("ln-off", !ok);
+  $("pet-colors").classList.toggle("ln-off", !ok);
+  for (const b of swatches) b.disabled = !ok;
+  $("pet-old").hidden = ok;
+  if (!pickingColor) ringColor(Number.isInteger(state.petColor) ? state.petColor : PET_COLOR);
+}
+/** A colour is kept whether or not the cat is out; out, the helper has Cubi repaint it at once. */
+async function pickColor(i) {
+  if (swatches[i].disabled || pickingColor) return;
+  const before = swatches.findIndex(b => b.getAttribute("aria-pressed") === "true");
+  pickingColor = true;
+  ringColor(i);
+  const r = await call("set-pet-color", { color: String(i) });
+  pickingColor = false;
+  if (!r.ok) {
+    ringColor(before);
+    say($("settings-result"), r);
+  }
+}
 $("scan").addEventListener("click", async () => {
   if ($("scan").disabled) return;
   $("scan").disabled = true;
