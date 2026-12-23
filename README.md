@@ -2,7 +2,7 @@
 
 給有裝 [Cubi](https://github.com/jc33654/cubi) 的人用的 [LAN Nudge](https://github.com/charliemail/lan-nudge)：互戳、浮層與音效改由 Cubi 呈現，區網收送沿用 LAN Nudge 原版的程式。沒有 Cubi 的人繼續用 LAN Nudge App，兩者用同一個協定（`_lannudge._tcp`，`Wire.version` 1）互通。這個套件不是 LAN Nudge 作者發佈的。
 
-**狀態：實驗中。** 需要 Cubi 0.3.0 以上，用的是 Cubi 的背景服務（Cubi 也標為實驗中、預設關）。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱與接收設定（暫停接收、超～醒目、點確認才消失、點確認時通知對方已讀）、戳附近的人（可附一句話）；不同 Wi-Fi、同一個 VPN 的人也找得到（見「不同 Wi-Fi、同一個 VPN」）。跟 LAN Nudge v0.6.0 互通：做鬼臉收得到也送得出；開了「點確認才消失」，附訊息的提醒要按「確認」才收起來，按了就回已讀給對方（「點確認時通知對方已讀」預設開，可以關）；對方回的已讀也會顯示出來。
+**狀態：實驗中。** 需要 Cubi 0.3.0 以上（桌寵另外要 Cubi 0.4.0 以上，見「桌寵」），用的是 Cubi 的背景服務（預設關；Cubi 0.3 標為實驗中，0.4.0 起是正式功能）。收得到別人戳你（Cubi 畫浮層），也能從套件面板設定名稱與接收設定（暫停接收、超～醒目、點確認才消失、點確認時通知對方已讀）、戳附近的人（可附一句話）；不同 Wi-Fi、同一個 VPN 的人也找得到（見「不同 Wi-Fi、同一個 VPN」）。跟 LAN Nudge v0.6.0 互通：做鬼臉收得到也送得出；開了「點確認才消失」，附訊息的提醒要按「確認」才收起來，按了就回已讀給對方（「點確認時通知對方已讀」預設開，可以關）；對方回的已讀也會顯示出來。
 
 ## 安裝
 
@@ -10,7 +10,7 @@
 curl -fsSL https://raw.githubusercontent.com/jc33654/cubi-lan-nudge/main/scripts/install.sh | bash
 ```
 
-它下載最新 Release 的 `lan-nudge.zip`，檢查完才放進 `~/Library/Application Support/cubi/plugins/lan-nudge`，最後印出接下來的步驟（重開 Cubi、打開背景服務、取名、權限）。指定版本：`LAN_NUDGE_VERSION=v0.1.0`；裝自己用 `scripts/build.sh` 打包的 zip：`LAN_NUDGE_LOCAL_ZIP=dist/lan-nudge.zip`（一樣要通過簽章檢查）。
+它下載最新 Release 的 `lan-nudge.zip`，檢查完才放進 `~/Library/Application Support/cubi/plugins/lan-nudge`，最後印出接下來的步驟（重開 Cubi、打開背景服務、取名、權限）。各版的變化見 [CHANGELOG.md](CHANGELOG.md)。指定版本：`LAN_NUDGE_VERSION=v0.1.0`；裝自己用 `scripts/build.sh` 打包的 zip：`LAN_NUDGE_LOCAL_ZIP=dist/lan-nudge.zip`（一樣要通過簽章檢查）。
 
 區域網路權限在「系統設定 → 隱私權與安全性 → 區域網路」，這個套件的項目叫 `lan-nudge-helper`（不是 Cubi，也不是原版的「LAN Nudge」）。可能有兩筆同名的，兩筆都要打開。
 
@@ -54,6 +54,18 @@ defaults delete cc.dotdot.cubi-lan-nudge knownPeers
 ```
 
 然後打開背景服務。
+
+## 桌寵（要 Cubi 0.4.0 以上）
+
+在桌面上放一隻 Cubi Cat。預設是關的。
+
+- **打開**：打開 LAN Nudge 的面板，點齒輪展開「接收設定」，最後一行「桌寵」打開，貓就出現在桌面上。
+- **選顏色**：開關底下一排是 Cubi 的 10 個顏色，滑鼠停在色塊上會顯示色名。點一個就存起來，開著時桌上的貓立刻換色；沒選過是黃色。
+- **關掉**：把同一個開關關掉，貓就收起，選的顏色保留。在 Cubi 的設定 › 插件關掉這個套件的「背景服務」、或移除套件時，貓也會收起。
+- 貓在畫面上時，收到的提醒由牠來演。
+- **Cubi 是 0.3 的話**：開關與色塊是灰的，旁邊寫「桌寵要 Cubi 0.4 以上」；原本的選擇保留，Cubi 升級之後就生效。套件其他功能在 Cubi 0.3.0 照常可用。
+
+貓平常會做什麼、你打字時牠讀什麼不讀什麼（只有「離上次按鍵過了幾秒」）、開了減少動態效果會怎樣，寫在 [Cubi 的 README](https://github.com/jc33654/cubi)「桌面的貓」一節：那些是 Cubi 做的，不是這個套件。
 
 ## 結構
 
