@@ -12,6 +12,8 @@ curl -fsSL https://raw.githubusercontent.com/jc33654/cubi-lan-nudge/main/scripts
 
 它下載最新 Release 的 `lan-nudge.zip`，檢查完才放進 `~/Library/Application Support/cubi/plugins/lan-nudge`，最後印出接下來的步驟（重開 Cubi、打開背景服務、取名、權限）。各版的變化見 [CHANGELOG.md](CHANGELOG.md)。指定版本：`LAN_NUDGE_VERSION=v0.1.0`；裝自己用 `scripts/build.sh` 打包的 zip：`LAN_NUDGE_LOCAL_ZIP=dist/lan-nudge.zip`（一樣要通過簽章檢查）。
 
+也可以從 Cubi 安裝（需 Cubi 0.4.0 以上，套件 v0.1.2 起）：Cubi 的設定 › 插件 ›「從 Cubi 安裝」，按「檢查更新」，再按 LAN Nudge 那一列的安裝。Cubi 下載的是同一個 Release 的 `lan-nudge.zip`，驗過套件作者的簽章檔（`lan-nudge.zip.sig`）才裝；第一次裝的話，裝好之後套件與背景服務都是關的，要用時到設定頁打開；原本就裝著的，換好後照原本的開關。新的 Release 剛發、簽章檔還沒加上去的那段時間，Cubi 會顯示「下載失敗：GitHub 回應 404…」，這時用上面的指令裝。細節見 Cubi 的 [docs/plugins/install.md](https://github.com/jc33654/cubi/blob/main/docs/plugins/install.md)。
+
 區域網路權限在「系統設定 → 隱私權與安全性 → 區域網路」，這個套件的項目叫 `lan-nudge-helper`（不是 Cubi，也不是原版的「LAN Nudge」）。可能有兩筆同名的，兩筆都要打開。
 
 **它檢查什麼、檢查不到什麼。**
